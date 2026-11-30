@@ -65,6 +65,27 @@ int main() {
     assert(ultimoID[1] == id && ultimoValor[1] == 456);
   }
   puts("PASS gateway: RTS/CTS/DATA/ACK, DATA e ACK perdidos, deduplicacao, correlacao e rollover");
+  resetRadio();
+  Serial.input = "START 42 2 1234\n";
+  leComandoSerial();
+  assert(partidaAtual == 42 && dificuldadeAtual == 2 && sementeAtual == 1234);
+  radio.incoming.push_back(frame(0, 1, RTS, 10, 123));
+  recebe();
+  assert(radio.outgoing.size() == 1 && radio.outgoing[0][2] == CONFIG);
+  assert(lePartida(radio.outgoing[0].data()) == 42);
+  resetRadio();
+  radio.incoming.push_back(frame(0, 1, DATA, 10, 123)); // partida antiga
+  recebe();
+  assert(Serial.output.find("EVENT") == std::string::npos);
+  TestFrame request = frame(0, 1, RTS, 11, 123);
+  TestFrame data = frame(0, 1, DATA, 11, 123);
+  colocaPartida(request.data(), 42);
+  colocaPartida(data.data(), 42);
+  radio.incoming.push_back(request);
+  radio.incoming.push_back(data);
+  recebe();
+  assert(Serial.output.find("EVENT node=1 game=42") != std::string::npos);
+  puts("PASS gateway: START, CONFIG e isolamento de partidas");
 #else
   byte packet[TAMANHO_PACOTE] = {0, 1, RTS, 10, 0, 0, 0, 0};
   colocaValor(packet, 123);
@@ -92,6 +113,7 @@ int main() {
   // A integracao preserva a mensagem quando o gateway fica indisponivel e
   // envia a conclusao mais recente depois de confirmar a mensagem pendente.
   resetRadio();
+  configurado = true;
   assert(buttonChallenge.press(1));
   enviaAtualizacao();
   assert(temPendente);
@@ -111,8 +133,20 @@ int main() {
   enviaAtualizacao();
   assert(!temPendente && radio.outgoing.size() == 4);
   assert(radio.outgoing[2][3] != pendingID);
-  assert(((leValor(radio.outgoing[2].data()) >> 11) & 1) == 1);
+  assert(((leValor(radio.outgoing[2].data()) >> 12) & 1) == 1);
   puts("PASS emissor: perda de ACK, repeticao imutavel, ACK incorreto e timeout limitado");
   puts("PASS integracao: retentativa automatica preserva mensagem e depois entrega DONE");
+  resetRadio();
+  TestFrame config = frame(1, 0, CONFIG, 1, 2 | (1234UL << 8));
+  colocaPartida(config.data(), 44);
+  radio.incoming.push_back(config);
+  assert(!envia(0, packet));
+  assert(partidaAtual == 44 && dificuldadeAtual == 2 && !temPendente);
+  assert(buttonChallenge.length() == 8 && buttonChallenge.completed() == 0);
+  buttonChallenge.press(buttonChallenge.expectedColor());
+  configuraPartida(44, 2 | (1234UL << 8)); // comando repetido nao reinicia
+  configuraPartida(43, 2 | (1234UL << 8)); // configuracao antiga e ignorada
+  assert(buttonChallenge.completed() == 1 && partidaAtual == 44);
+  puts("PASS no: CONFIG cancela envio antigo; configuracao repetida e idempotente");
 #endif
 }

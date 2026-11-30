@@ -25,7 +25,7 @@ int main() {
   assert(finalSnapshot & BUTTONS_TAG);
   assert((finalSnapshot & 7) == 5);
   assert(((finalSnapshot >> 8) & 7) == 5);
-  assert(((finalSnapshot >> 11) & 1) == 1);
+  assert(((finalSnapshot >> 12) & 1) == 1);
   assert(((finalSnapshot >> 16) & 255) == 2);
   assert(((finalSnapshot >> 24) & 15) == 5);
   const uint32_t doneRevision = challenge.revision();
@@ -66,6 +66,6 @@ int main() {
   for (uint8_t color = 2; color <= 5; ++color) offline.press(color);
   assert(((inFlight >> 8) & 7) == 1);
   assert(offline.revision() != queuedRevision);
-  assert(((buttonSnapshot(offline) >> 11) & 1) == 1);
+  assert(((buttonSnapshot(offline) >> 12) & 1) == 1);
   puts("PASS: sequencia, erro, reinicio, DONE, saturacao, debounce e snapshot durante espera");
 }

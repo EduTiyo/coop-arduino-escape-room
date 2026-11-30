@@ -17,6 +17,12 @@ static_assert(NODE_ID >= 0 && NODE_ID <= 2, "NODE_ID deve ser 0, 1 ou 2");
 RF24 radio(7, 8);
 const uint8_t ADDRESS[6] = "ESC01";
 constexpr uint8_t GATEWAY = 0;
+uint32_t partidaAtual = 0;
+uint8_t dificuldadeAtual = 0;
+uint16_t sementeAtual = 0;
+bool configurado = false;
+bool recebeuConfig = false;
+uint32_t ultimoEnvio = 0;
 constexpr uint8_t POTENTIOMETER_PIN = A0;  // Cursor do potenciometro no no 2.
 PotentiometerInput potentiometer;
 SafeLock safeLock;
@@ -30,7 +36,7 @@ void logSafeSnapshot(uint32_t value) {
   else if (status == SafeLock::PLAYING) Serial.print(F("PLAYING"));
   else Serial.print(F("WAIT_START"));
   Serial.print(F(" steps=")); Serial.print((value >> 8) & 7);
-  Serial.print(F("/3 position=")); Serial.print(value & 127);
+  Serial.print('/'); Serial.print(safeCount(dificuldadeAtual)); Serial.print(F(" position=")); Serial.print(value & 127);
   Serial.print(F(" errors=")); Serial.print((value >> 16) & 255);
   Serial.print(F(" last_error=")); Serial.println((value >> 24) & 3);
 }
@@ -54,8 +60,8 @@ const __FlashStringHelper *colorName(uint32_t color) {
 }
 
 void logButtonSnapshot(uint32_t value) {
-  const uint8_t completed = (value >> 8) & 7;
-  const bool done = (value >> 11) & 1;
+  const uint8_t completed = (value >> 8) & 15;
+  const bool done = (value >> 12) & 1;
   Serial.print(F("BUTTONS state="));
   Serial.print(done ? F("DONE") : F("PLAYING"));
   Serial.print(F(" steps=")); Serial.print(completed);
@@ -87,7 +93,7 @@ void readButtons() {
 }
 
 // pacote[0] = destino; pacote[1] = origem; pacote[2] = DATA/ACK/RTS/CTS;
-// pacote[3] = numero da mensagem; pacote[4..7] = valor do jogo (4 bytes).
+// pacote[3] = numero; [4..7] = valor; [8..11] = identificador da partida.
 const unsigned long TIMEOUT = 1000;
 const byte TENTATIVAS = 3;
 byte meuEnd = NODE_ID;
@@ -99,6 +105,61 @@ byte ultimoID[3] = {};
 uint32_t ultimoValor[3] = {};
 bool dropNextAck = false;
 bool dropNextData = false;
+bool dropNextCts = false;
+char comandoSerial[64] = {};
+byte tamanhoComando = 0;
+
+uint32_t lePartida(const byte *pacote) {
+  uint32_t id;
+  memcpy(&id, &pacote[8], sizeof(id));
+  return id;
+}
+void colocaPartida(byte *pacote, uint32_t id) {
+  memcpy(&pacote[8], &id, sizeof(id));
+}
+void configuraPartida(uint32_t id, uint32_t valor) {
+  if (configurado && id <= partidaAtual) return;
+  partidaAtual = id;
+  dificuldadeAtual = valor & 255;
+  sementeAtual = (valor >> 8) & 65535;
+  buttonChallenge.configure(dificuldadeAtual, sementeAtual);
+  safeLock.configure(dificuldadeAtual, sementeAtual);
+  for (byte i = 0; i < 5; ++i) buttons[i].begin(digitalRead(BUTTON_PINS[i]) == HIGH, millis());
+  temPendente = false;
+  configurado = true;
+  recebeuConfig = true;
+  lastQueuedButtonRevision = lastQueuedSafeRevision = UINT32_MAX;
+  ultimoEnvio = 0;
+  Serial.print(F("CONFIGURED game=")); Serial.println(id);
+}
+void leComandoSerial() {
+  while (Serial.available()) {
+    char c = Serial.read();
+    if (c == '\r') continue;
+    if (c != '\n') {
+      if (tamanhoComando < sizeof(comandoSerial) - 1) comandoSerial[tamanhoComando++] = c;
+      else tamanhoComando = 0;
+      continue;
+    }
+    comandoSerial[tamanhoComando] = 0;
+    unsigned long id = 0;
+    unsigned int dificuldade = 0, semente = 0;
+    if (sscanf(comandoSerial, "START %lu %u %u", &id, &dificuldade, &semente) == 3 && id > 0 && dificuldade >= 1 && dificuldade <= 3) {
+      partidaAtual = id; dificuldadeAtual = dificuldade; sementeAtual = semente;
+      memset(jaRecebeu, 0, sizeof(jaRecebeu));
+      Serial.print(F("COMMAND START game=")); Serial.println(partidaAtual);
+    } else if (sscanf(comandoSerial, "STOP %lu", &id) == 1 && id > 0) {
+      partidaAtual = id; dificuldadeAtual = 0; sementeAtual = 0;
+      memset(jaRecebeu, 0, sizeof(jaRecebeu));
+      Serial.print(F("COMMAND STOP game=")); Serial.println(partidaAtual);
+    } else if (strcmp(comandoSerial, "PING") == 0) Serial.println(F("READY gateway"));
+    else if (strcmp(comandoSerial, "DROP ACK") == 0 || strcmp(comandoSerial, "a") == 0) dropNextAck = true;
+    else if (strcmp(comandoSerial, "DROP DATA") == 0 || strcmp(comandoSerial, "d") == 0) dropNextData = true;
+    else if (strcmp(comandoSerial, "DROP CTS") == 0) dropNextCts = true;
+    else Serial.println(F("COMMAND ERROR"));
+    tamanhoComando = 0;
+  }
+}
 
 // Os desafios continuam sendo lidos enquanto esperamos o radio.
 void atualizaEntradas();
@@ -119,6 +180,7 @@ const __FlashStringHelper *nomeControle(byte controle) {
     case CTS: return F("CTS");
     case DATA: return F("DATA");
     case ACK: return F("ACK");
+    case CONFIG: return F("CONFIG");
     default: return F("INVALID");
   }
 }
@@ -129,7 +191,8 @@ void printPacote(const __FlashStringHelper *sentido, const byte *pacote) {
   Serial.print(F(" src=")); Serial.print(pacote[1]);
   Serial.print(F(" dst=")); Serial.print(pacote[0]);
   Serial.print(F(" id=")); Serial.print(pacote[3]);
-  Serial.print(F(" value=")); Serial.println(leValor(pacote));
+  Serial.print(F(" value=")); Serial.print(leValor(pacote));
+  Serial.print(F(" game=")); Serial.println(lePartida(pacote));
 }
 
 void transmite(byte destino, byte *pacote, byte controle) {
@@ -147,7 +210,7 @@ void transmite(byte destino, byte *pacote, byte controle) {
 bool lePacote(byte *pacote) {
   if (!radio.available()) return false;
   radio.read(pacote, TAMANHO_PACOTE);
-  if (pacote[0] > 2 || pacote[1] > 2 || pacote[2] > CTS) return false;
+  if (pacote[0] > 2 || pacote[1] > 2 || pacote[2] > CONFIG) return false;
   printPacote(F("RX"), pacote);
   return true;
 }
@@ -162,9 +225,15 @@ bool esperaResposta(byte destino, const byte *enviado, byte controle) {
   const unsigned long inicio = millis();
   while (millis() - inicio < TIMEOUT) {
     atualizaEntradas();
-    if (lePacote(recebido) && recebido[0] == meuEnd &&
+    if (!lePacote(recebido)) continue;
+    if (recebido[0] == meuEnd && recebido[1] == GATEWAY && recebido[2] == CONFIG) {
+      const uint32_t valor = leValor(recebido);
+      if ((valor & 255) <= 3 && (valor >> 24) == 0) configuraPartida(lePartida(recebido), valor);
+      return false;
+    }
+    if (recebido[0] == meuEnd &&
         recebido[1] == destino && recebido[2] == controle &&
-        recebido[3] == enviado[3] && leValor(recebido) == leValor(enviado)) {
+        recebido[3] == enviado[3] && lePartida(recebido) == lePartida(enviado) && leValor(recebido) == leValor(enviado)) {
       return true;
     }
   }
@@ -172,6 +241,7 @@ bool esperaResposta(byte destino, const byte *enviado, byte controle) {
 }
 
 bool envia(byte destino, byte *pacote) {
+  recebeuConfig = false;
   for (byte tentativa = 1; tentativa <= TENTATIVAS; tentativa++) {
     transmite(destino, pacote, RTS);
     if (esperaResposta(destino, pacote, CTS)) {
@@ -181,8 +251,10 @@ bool envia(byte destino, byte *pacote) {
         Serial.print(F("DELIVERED attempts=")); Serial.println(tentativa);
         return true;
       }
+      if (lePartida(pacote) != partidaAtual || recebeuConfig) return false;
       Serial.println(F("Timeout: ACK nao chegou"));
     } else {
+      if (lePartida(pacote) != partidaAtual || recebeuConfig) return false;
       Serial.println(F("Timeout: CTS nao chegou"));
     }
     // Os dois nos esperam tempos diferentes antes de tentar de novo.
@@ -198,6 +270,9 @@ void enviaAck(byte destino, byte *pacote) {
 }
 
 void aplicaDados(byte origem, uint32_t valor) {
+  Serial.print(F("EVENT node=")); Serial.print(origem);
+  Serial.print(F(" game=")); Serial.print(partidaAtual);
+  Serial.print(F(" value=")); Serial.println(valor);
   Serial.print(F("APPLY node=")); Serial.print(origem);
   Serial.print(F(" value=")); Serial.println(valor);
   if (origem == 1) {
@@ -215,6 +290,14 @@ void recebe() {
   if (!lePacote(pedido)) return;
   if (pedido[0] != meuEnd || pedido[1] == GATEWAY || pedido[2] != RTS) return;
   const byte origem = pedido[1];
+  if (lePartida(pedido) != partidaAtual || leValor(pedido) == 0) {
+    colocaPartida(pedido, partidaAtual);
+    colocaValor(pedido, uint32_t(dificuldadeAtual) | (uint32_t(sementeAtual) << 8));
+    delay(2);
+    transmite(origem, pedido, CONFIG);
+    return;
+  }
+  if (dropNextCts) { dropNextCts = false; Serial.println(F("TEST: CTS descartado")); return; }
   const byte id = pedido[3];
   const uint32_t valor = leValor(pedido);
   delay(2);
@@ -225,7 +308,7 @@ void recebe() {
   while (millis() - inicio < TIMEOUT) {
     if (!lePacote(dados)) continue;
     if (dados[0] != meuEnd || dados[1] != origem || dados[2] != DATA ||
-        dados[3] != id || leValor(dados) != valor) continue;
+        dados[3] != id || lePartida(dados) != partidaAtual || leValor(dados) != valor) continue;
     if (dropNextData) {
       dropNextData = false;
       Serial.println(F("TEST: DATA descartado"));
@@ -250,11 +333,11 @@ void recebe() {
 
 // ---------------- ENTRADAS E ENVIO DO JOGO ----------------
 void atualizaEntradas() {
-  if (NODE_ID == 1) readButtons();
+  if (NODE_ID == 1 && dificuldadeAtual > 0) readButtons();
   if (NODE_ID == 2 && uint32_t(millis() - lastPotSample) >= 10) {
     lastPotSample = millis();
     potentiometer.sample(analogRead(POTENTIOMETER_PIN));
-    safeLock.update(potentiometer.position(), lastPotSample);
+    if (dificuldadeAtual > 0) safeLock.update(potentiometer.position(), lastPotSample);
   }
 }
 
@@ -263,15 +346,17 @@ void enviaAtualizacao() {
     bool mudou = false;
     uint32_t valor = 0;
     if (NODE_ID == 1) {
-      mudou = lastQueuedButtonRevision != buttonChallenge.revision();
+      mudou = lastQueuedButtonRevision != buttonChallenge.revision() || uint32_t(millis() - ultimoEnvio) >= 1000;
       valor = buttonSnapshot(buttonChallenge);
     } else if (NODE_ID == 2) {
       uint8_t posicao = 0;
       const bool mudouPosicao = potentiometer.take(millis(), posicao);
-      mudou = mudouPosicao || lastQueuedSafeRevision != safeLock.revision();
+      mudou = mudouPosicao || lastQueuedSafeRevision != safeLock.revision() || uint32_t(millis() - ultimoEnvio) >= 1000;
       valor = safeSnapshot(potentiometer.position(), safeLock);
     }
+    if (!configurado) { mudou = true; valor = 0; }
     if (!mudou) return;
+    colocaPartida(pacotePendente, partidaAtual);
     pacotePendente[3] = ++proximoID;
     colocaValor(pacotePendente, valor);
     if (NODE_ID == 1) lastQueuedButtonRevision = buttonChallenge.revision();
@@ -283,7 +368,8 @@ void enviaAtualizacao() {
   }
   if (envia(GATEWAY, pacotePendente)) {
     temPendente = false;
-  } else {
+    ultimoEnvio = millis();
+  } else if (temPendente) {
     // Guarda a mesma mensagem para tentar novamente, sem precisar enviar 'r'.
     Serial.println(F("Nova tentativa em 1 segundo"));
     aguarda(1000);
@@ -298,15 +384,14 @@ void setup() {
       buttons[i].begin(digitalRead(BUTTON_PINS[i]) == HIGH, millis());
     }
     Serial.println(F("BUTTONS: A0=AMARELO A1=VERMELHO A2=VERDE A3=AZUL A4=PRETO; GND/PULLUP"));
-    Serial.println(F("BUTTONS DEMO: AMARELO -> VERMELHO -> VERDE -> AZUL -> PRETO; erro zera; DONE permanece ate RESET"));
+    Serial.println(F("BUTTONS: aguardando configuracao da partida pelo backend"));
   } else if (NODE_ID == 2) {
     pinMode(POTENTIOMETER_PIN, INPUT);
     potentiometer.begin(analogRead(POTENTIOMETER_PIN));
     Serial.println(F("POT: cursor=A0 extremos=GND/5V escala=0..100"));
-    Serial.println(F("SAFE DEMO: segure 0..10 por 400ms; suba 70, desca 25, suba 55; tolerancia +/-3; segure cada alvo 400ms"));
+    Serial.println(F("SAFE: aguardando configuracao da partida pelo backend"));
   }
-  // A6 deve estar livre neste teste. Nonce aleatorio de demonstracao;
-  // nao e uma identidade persistente nem uma garantia contra repeticao.
+  // A6 livre fornece variacao para a espera aleatoria entre tentativas.
   uint32_t seed = micros() + NODE_ID;
   for (uint8_t i = 0; i < 16; ++i) seed = seed * 33UL + analogRead(A6);
   randomSeed(seed);
@@ -329,18 +414,14 @@ void setup() {
   radio.openWritingPipe(ADDRESS);
   radio.openReadingPipe(1, ADDRESS);
   radio.startListening();
-  Serial.println(F("READY: simples pacote=8 canal=76 taxa=250kbps CRC16 autoAck=off CE=7 CSN=8"));
-  if (NODE_ID == GATEWAY) Serial.println(F("Comandos: a descarta proximo ACK; d descarta proximo DATA"));
+  Serial.println(F("READY: simples pacote=12 canal=76 taxa=250kbps CRC16 autoAck=off CE=7 CSN=8"));
+  if (NODE_ID == GATEWAY) Serial.println(F("Comandos: START id dificuldade semente; STOP id; DROP CTS/DATA/ACK"));
   else Serial.println(F("Comunicacao simples: 3 tentativas; se falhar, repete apos 1 segundo"));
 }
 
 void loop() {
   if (NODE_ID == GATEWAY) {
-    if (Serial.available()) {
-      const char comando = Serial.read();
-      if (comando == 'a') { dropNextAck = true; Serial.println(F("ARMED: descartar ACK")); }
-      if (comando == 'd') { dropNextData = true; Serial.println(F("ARMED: descartar DATA")); }
-    }
+    leComandoSerial();
     recebe();
   } else {
     atualizaEntradas();

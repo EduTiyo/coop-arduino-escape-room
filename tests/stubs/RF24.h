@@ -8,7 +8,7 @@
 #include <vector>
 
 constexpr uint8_t RF24_PA_LOW = 0, RF24_CRC_16 = 2, RF24_250KBPS = 2;
-using TestFrame = std::array<byte, 8>;
+using TestFrame = std::array<byte, 12>;
 
 class RF24 {
  public:

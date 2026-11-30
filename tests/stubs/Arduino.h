@@ -23,8 +23,9 @@ inline int digitalRead(uint8_t) { return HIGH; }
 struct TestSerial {
   std::string output;
   void begin(unsigned long) {}
-  int available() { return 0; }
-  int read() { return -1; }
+  std::string input;
+  int available() { return int(input.size()); }
+  int read() { if (input.empty()) return -1; char c = input[0]; input.erase(0, 1); return c; }
   void print(const __FlashStringHelper *text) {
     output += reinterpret_cast<const char *>(text);
   }

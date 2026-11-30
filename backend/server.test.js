@@ -17,6 +17,10 @@ test('API simulada: sincronizar, vencer, reiniciar e rejeitar entrada invalida',
   t.after(() => new Promise(resolve => { app.close(); app.server.close(resolve); }));
   app.server.listen(0, '127.0.0.1'); await once(app.server, 'listening');
   const base = `http://127.0.0.1:${app.server.address().port}`;
+  const page = await fetch(base + '/');
+  assert.equal(page.status, 200);
+  assert.match(await page.text(), /Protocolo de Fuga/);
+  for (const asset of ['/app.js', '/style.css']) assert.equal((await fetch(base + asset)).status, 200);
   const get = async () => (await fetch(base + '/api/state')).json();
   const post = async (path, input = {}) => {
     const response = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });

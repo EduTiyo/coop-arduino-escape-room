@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101820"><title>Protocolo de Fuga</title>
+  <link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header><a class="brand" href="/">PROTOCOLO<span>DE FUGA</span></a><div class="header-status"><span id="mode">Conectando…</span><span id="stream-status" role="status">Servidor conectando</span></div></header>
+  <main>
+    <section class="mission-bar" aria-label="Configuração da partida">
+      <div class="serial-controls"><label>Porta do gateway<select id="port"><option value="">Selecione a porta</option></select></label><button id="refresh" class="secondary">Atualizar portas</button><button id="connect" class="secondary">Conectar</button></div>
+      <div class="game-controls"><label>Dificuldade<select id="difficulty"><option value="1">Fácil · 5 cores / 3 alvos</option><option value="2">Médio · 8 cores / 5 alvos</option><option value="3">Difícil · 12 cores / 7 alvos</option></select></label><label>Tempo (segundos)<input id="seconds" type="number" min="5" max="1800" value="180"></label><button id="start">Iniciar partida</button><button id="reset" class="secondary">Reiniciar</button></div>
+    </section>
+    <p id="error" class="error" role="alert" hidden></p>
+    <section class="countdown" aria-label="Tempo da missão">
+      <div><p class="eyebrow">MISSÃO COOPERATIVA <span id="game-id"></span></p><h1 id="headline">Dois desafios. Uma saída.</h1><p id="instructions">Conecte o gateway e aguarde os dois nós ficarem online.</p></div>
+      <div class="clock"><span class="eyebrow">TEMPO RESTANTE</span><output id="timer" aria-label="Tempo restante">03:00</output><span id="phase">AGUARDANDO</span></div>
+    </section>
+    <div class="challenge-grid">
+      <section class="challenge" aria-labelledby="buttons-title"><div class="section-heading"><div><p class="eyebrow">NÓ 1 · PAINEL DE CORES</p><h2 id="buttons-title">A sequência</h2></div><span id="node1-link" class="badge">Offline</span></div><p>Pressione uma cor por vez na ordem abaixo. Se errar, comece novamente.</p><ol id="sequence" class="sequence" aria-label="Sequência de cores"></ol><div class="challenge-footer"><strong id="buttons-progress">0 / 5 cores</strong><span id="buttons-errors">0 erros</span></div><progress id="buttons-bar" max="5" value="0" aria-label="Progresso das cores"></progress><p id="buttons-result" class="result">Aguardando partida.</p></section>
+      <section class="challenge" aria-labelledby="safe-title"><div class="section-heading"><div><p class="eyebrow">NÓ 2 · POTENCIÔMETRO</p><h2 id="safe-title">O cofre</h2></div><span id="node2-link" class="badge">Offline</span></div><p id="safe-help">Comece entre 0 e 10 e mantenha a posição para armar o cofre.</p><div class="dial-reading"><span>POSIÇÃO ATUAL</span><output id="position">—</output><span>/ 100</span></div><meter id="position-meter" min="0" max="100" value="0" aria-label="Posição do potenciômetro"></meter><ol id="targets" class="targets"></ol><div class="challenge-footer"><strong id="safe-progress">0 / 3 alvos</strong><span id="safe-errors">0 erros</span></div><p id="safe-result" class="result">Aguardando partida.</p></section>
+    </div>
+    <section id="simulation" class="simulation" hidden><div><p class="eyebrow">BANCADA VIRTUAL</p><h2>Entradas simuladas</h2><p>Estes controles substituem as entradas físicas. Não medem interferência de rádio.</p></div><div id="sim-buttons" class="sim-buttons"></div><label>Posição do potenciômetro: <output id="sim-position-value">0</output><input id="sim-position" type="range" min="0" max="100" value="0"></label></section>
+    <section class="diagnostics" id="diagnostics"><div class="section-heading"><div><p class="eyebrow">OBSERVABILIDADE</p><h2>Comunicação</h2></div><button id="export" class="secondary">Exportar evidências</button></div><p id="metric-note">Quadros observados no gateway; envio de ACK não comprova seu recebimento pelo nó.</p><div id="metrics" class="metrics"></div><div class="faults"><span>Descartar o próximo:</span><button class="secondary fault" data-type="CTS">CTS</button><button class="secondary fault" data-type="DATA">DATA</button><button class="secondary fault" data-type="ACK">ACK</button><span id="fault-state" role="status"></span></div><details><summary>Log do gateway</summary><pre id="logs" tabindex="0" aria-label="Log de comunicação"></pre></details></section>
+  </main><footer>Arduino Nano + RF24 · RTS / CTS / DATA / ACK · Aplicação local</footer>
+</body></html>

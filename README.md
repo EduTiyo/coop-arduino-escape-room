@@ -1,144 +1,86 @@
-# Escape room cooperativo — comunicacao e desafios
+# Protocolo de Fuga — escape room cooperativo
 
-Tres Nanos classicos ATmega328P com um nRF24L01+ por placa. O gateway tem ID 0;
-os nos tem IDs 1 e 2. O no 1 valida uma sequencia de cores; o no 2 le a posicao
-do potenciometro de 0 a 100 e valida uma combinacao de cofre. Ambos enviam seu
-estado pelo radio. Backend, timer, dificuldade e vitoria conjunta ainda serao
-implementados.
+Tres Arduino Nano com RF24: gateway USB, no dos botoes e no do cofre. O notebook
+executa backend e interface locais. Os dois desafios devem terminar antes do
+prazo. O timer e a decisao de vitoria pertencem ao backend.
 
-## Comunicacao simplificada
+## Executar sem hardware
 
-Esta versao usa a ideia do exemplo da disciplina: arrays de bytes,
-`stopListening()`, `write()`, `startListening()` e um `while` esperando resposta.
-As funcoes principais ficam no proprio sketch:
+Requisitos: Node.js 22 ou superior e npm. Na raiz do projeto:
 
-- `envia()`: envia RTS, espera CTS, envia DATA e espera ACK.
-- `esperaResposta()`: confere destino, origem, controle, ID e valor da resposta.
-- `recebe()`: no gateway, recebe RTS, responde CTS, espera DATA e aplica os dados.
-- `enviaAck()`: confirma DATA manualmente.
-
-O fluxo e sequencial, sem maquina de estados de comunicacao:
-
-```text
-No                         Gateway
-RTS ---------------------->
-    <---------------------- CTS
-DATA --------------------->
-    <---------------------- ACK
+```sh
+npm ci
+npm run simulate
 ```
 
-O pacote e `byte pacote[8]`:
+Abra **http://127.0.0.1:3000**. Aguarde os dois nos virtuais ficarem online,
+escolha dificuldade e tempo e clique em **Iniciar partida**. Use os botoes e o
+slider em **Bancada virtual**. A simulacao nao mede alcance nem interferencia RF.
 
-| Posicao | Conteudo |
+## Executar com os Arduinos
+
+1. Abra `firmware/CommunicationTest/CommunicationTest.ino` no **Arduino IDE**.
+   Mantenha todos os arquivos `.h` da pasta. Instale Arduino AVR Boards e RF24,
+   de TMRh20. Selecione Arduino Nano e o processador/bootloader da sua placa.
+2. Grave cada placa com o `NODE_ID` correspondente:
+
+| Placa | Papel | NODE_ID | Porta observada anteriormente |
+| --- | --- | --- | --- |
+| 010 | Gateway | 0 | /dev/cu.usbserial-140 |
+| 013 | Botoes | 1 | /dev/cu.usbserial-130 |
+| 031 | Cofre | 2 | /dev/cu.usbserial-120 |
+
+As portas podem mudar; confirme em Ferramentas > Porta. O sistema pode listar
+`/dev/tty.usbserial-140` como equivalente para a porta do gateway.
+
+3. **Regrave os tres**: o pacote atual tem **12 bytes** e nao e compativel com a
+   versao anterior de 8 ou 18 bytes.
+4. Feche todos os Monitores Seriais. Mantenha os dois nos alimentados e conecte
+   o gateway ao notebook.
+5. Execute:
+
+```sh
+npm ci
+npm start
+```
+
+6. Abra **http://127.0.0.1:3000**, selecione a porta do **gateway 010**, clique em
+   **Conectar** e aguarde gateway e os dois nos online. Depois escolha a
+   dificuldade e o prazo e clique em **Iniciar partida**.
+
+Para listar portas pelo terminal: `npm run ports`. Para selecionar por ambiente:
+
+```sh
+SERIAL_PORT=/dev/cu.usbserial-140 npm start
+```
+
+A biblioteca [SerialPort](https://serialport.io/docs/guide-usage/) faz a ponte
+USB. O backend tenta reabrir a mesma porta quando ela desconecta. Se o sistema
+atribuir outra porta, selecione-a novamente na tela. Abrir a serial pode resetar
+fisicamente o Nano; o backend aguarda READY antes de enviar a configuracao.
+
+## Ligacoes
+
+### Radios nos tres Nanos
+
+| Radio nRF24L01+ | Nano |
 | --- | --- |
-| 0 | Destino: 0 gateway, 1 botoes, 2 cofre |
-| 1 | Origem |
-| 2 | Controle: DATA=0, ACK=1, RTS=2, CTS=3 |
-| 3 | ID da mensagem (0..255, depois volta a 0) |
-| 4..7 | Valor de 32 bits produzido pelo desafio |
+| VCC | 3,3 V, nunca 5 V direto no modulo |
+| GND | GND |
+| CE | D7 |
+| CSN | D8 |
+| SCK | D13 |
+| MOSI | D11 |
+| MISO | D12 |
+| IRQ | Sem conexao |
 
-`colocaValor()` e `leValor()` apenas copiam o valor entre o array e uma variavel.
-Os numeros grandes de `value` continuam representando progresso, erros e
-conclusao; essa codificacao pertence ao jogo e nao mudou.
+Manter A6 livre para variar a semente da espera aleatoria. Se usar fonte
+separada para o radio, compartilhar GND. Modulos PA/LNA precisam de alimentacao
+apropriada. A montagem existente usa shields com radios de antena integrada.
 
-Cada resposta tem timeout de 1 segundo. O no tenta tres vezes, com espera
-aleatoria de 50 a 200 ms entre tentativas. Se nao confirmar, guarda o mesmo
-pacote, espera 1 segundo e tenta novamente automaticamente. Nao e necessario
-comando `r`. O ID e o valor so mudam ao preparar uma nova mensagem.
+### No 1: botoes
 
-O gateway guarda somente o ultimo ID e valor de cada no. Se DATA se repetir,
-envia outro ACK sem aplicar novamente. CRC16 continua ligado, auto ACK fica
-desligado. O gateway atende um RTS por vez: o outro no pode precisar repetir seu
-pedido. Nao ha anuncio de reserva nem espera exponencial nesta versao.
-
-As esperas sao bloqueantes para o fluxo do programa, como no exemplo; dentro
-delas, `atualizaEntradas()` continua lendo os controles, para o jogo nao parar
-de reconhecer os movimentos. Essa funcao nao executa novos envios de radio.
-
-**Regrave os tres Arduinos.** O novo formato de 8 bytes nao e compativel com o
-firmware anterior de 18 bytes. Mantenha os mesmos pinos, canal e IDs.
-
-## Cofre de demonstracao
-
-O no 2 reconhece esta combinacao fixa, na escala 0 a 100:
-
-1. Posicione entre 0 e 10 e segure por 400 ms para iniciar.
-2. Gire no sentido que **aumenta** o valor ate **70** e segure por 400 ms.
-3. Gire no sentido que **diminui** o valor ate **25** e segure por 400 ms.
-4. Aumente ate **55** e segure por 400 ms para abrir.
-
-Cada alvo tolera +/-3 pontos. O sentido fisico do giro depende da orientacao e
-da ligacao do potenciometro. Ultrapassar a faixa do alvo ou inverter o movimento
-em pelo menos 6 pontos antes de completar a etapa zera a combinacao e incrementa
-o contador de erros. Volte a 0..10 para recomecar. Depois de OPEN, permanece
-aberto ate reiniciar o no 2; ainda nao ha inicio/reset de partida por backend.
-
-Para testar pelo Arduino IDE, reabra o sketch do disco (nao sobrescreva com uma
-aba antiga) e mantenha todos os headers da pasta:
-
-1. Grave a versao atual com `NODE_ID 0` no gateway 010.
-2. Grave com `NODE_ID 2` no no 2, placa 031. O no 1 nao precisa ser regravado.
-3. Abra o monitor do gateway a 115200 baud e acompanhe `SAFE state=...`.
-
-As portas da sessao anterior eram gateway `/dev/cu.usbserial-140` e no 2
-`/dev/cu.usbserial-120`. Confirme as portas atuais em Ferramentas > Porta,
-pois podem mudar apos reconectar.
-
-O resultado esperado e:
-
-```text
-SAFE state=WAIT_START steps=0/3 position=... errors=0 last_error=0
-SAFE state=PLAYING steps=0/3 position=... errors=0 last_error=0
-SAFE state=PLAYING steps=1/3 position=70 errors=0 last_error=0
-SAFE state=PLAYING steps=2/3 position=25 errors=0 last_error=0
-SAFE state=OPEN steps=3/3 position=55 errors=0 last_error=0
-```
-
-`last_error=1` significa inversao antecipada; `2`, alvo ultrapassado. O campo
-guarda o ultimo erro mesmo apos recomecar; o contador satura em 255. As posicoes
-do exemplo podem variar dentro da tolerancia.
-
-A validacao ocorre em cada amostragem filtrada, mesmo durante espera aleatoria e espera
-por ACK. O radio envia snapshots: se varias etapas ocorrerem durante uma falha
-de enlace, a proxima transacao envia o estado mais recente, incluindo OPEN e o
-total de erros. Se falhar, o no tenta reenviar automaticamente. O estado esta
-em RAM; reset apaga o progresso.
-
-O snapshot usa o campo `value`: bit 31 indica cofre; bits 0..6 sao a posicao,
-8..10 etapas completas, 11..12 estado (0 espera, 1 jogando, 2 aberto), 16..23
-erros e 24..25 ultimo erro. O pacote tem 8 bytes e ACK manual. Posicoes simples
-tambem sao aceitas se enviadas no formato novo; pacotes antigos de 18 bytes
-nao sao compativeis.
-
-## Potenciometro no no 2 (placa 031)
-
-Com a placa desligada, ligue as extremidades do potenciometro ao GND e ao 5 V,
-e o cursor (terminal central/output) ao **A0**. Nao use A2 para o cursor nesta
-montagem. O A0 dos botoes pertence a outra placa, portanto nao ha conflito.
-
-O boot imprime `POT: cursor=A0 ...`. A primeira posicao e enviada automaticamente
-dentro do snapshot do cofre. Ao girar, acompanhe `position=...` nas mensagens
-`SAFE` tanto no no 2 quanto no gateway atualizado. Nao e necessario regravar o
-no 1 para este teste.
-
-A leitura ocorre a cada 10 ms, usa filtro exponencial, histerese de dois pontos
-e intervalo minimo de 200 ms entre novas mensagens. Posicoes 0 e 100 podem gerar
-atualizacao com diferenca de um ponto. A posicao inicial tambem e enviada.
-Enquanto um pacote aguarda ACK, ele permanece imutavel; a leitura continua e a
-proxima mensagem usa a posicao mais recente. Nao se preserva todo o historico
-do movimento; o cofre ja valida direcoes e alvos localmente, antes do transporte.
-
-Teste girando devagar entre os extremos: o gateway deve receber valores proximos
-de 0 e 100. Deixe parado e confira que para de gerar novos eventos depois que o
-filtro estabilizar. Se a comunicacao falhar, ele tenta novamente automaticamente.
-
-## Botoes no no 1 (placa 013)
-
-Cada botao deve conectar o pino ao **GND** quando pressionado. O firmware usa
-`INPUT_PULLUP`, entao solto e HIGH e pressionado e LOW. Se a montagem usa
-resistores externos ou conexao ao 5 V, revise a ligacao antes de usar este modo.
-
-| Cor | Pino | ID da cor |
+| Cor | Pino | ID |
 | --- | --- | --- |
 | Amarelo | A0 | 1 |
 | Vermelho | A1 | 2 |
@@ -146,147 +88,120 @@ resistores externos ou conexao ao 5 V, revise a ligacao antes de usar este modo.
 | Azul | A3 | 4 |
 | Preto | A4 | 5 |
 
-Ha debounce de 30 ms e um evento por pressionamento. Solte antes de pressionar
-novamente. Botoes ja pressionados ao ligar precisam ser soltos e pressionados
-para gerar um evento. Se varias bordas estabilizarem na mesma leitura, isso
-conta como erro: apertar todos os botoes juntos nao completa a sequencia.
+Outro terminal de cada botao ao GND, com INPUT_PULLUP. Debounce de 30 ms e uma
+acao por pressionamento; solte antes de pressionar de novo. Uma cor errada zera
+a sequencia e soma erro. Varias bordas estabilizadas na mesma leitura contam
+como erro. DONE permanece ate a proxima configuracao de partida.
 
-Grave o sketch atualizado com `NODE_ID 0` no gateway 010 e depois `NODE_ID 1`
-na placa 013. O no 2 nao precisa ser atualizado nesta etapa. Reabra o sketch do
-disco se o Arduino IDE ainda exibir a versao anterior; mantenha todos os arquivos
-`.h` na pasta e nao sobrescreva os novos arquivos com uma aba antiga.
+### No 2: potenciometro
 
-A sequencia fixa e **AMARELO -> VERMELHO -> VERDE -> AZUL -> PRETO**.
-Uma cor errada zera o progresso e incrementa `errors`; a cor errada nao e
-reaproveitada como inicio de nova tentativa, mesmo que seja amarelo. Comece
-novamente desde o amarelo. Depois de concluir, o estado fica DONE e novos
-pressionamentos sao ignorados ate reiniciar a placa 013.
+Extremidades em GND/5 V, cursor (output) em **A0**. O sentido fisico depende da
+ligacao; a tela instrui **aumentar/diminuir** o valor. Leitura filtrada a cada
+10 ms, escala de 0 a 100. Comece em 0..10, mantenha para armar e depois siga os
+alvos alternados mostrados na tela. Permaneca em cada alvo pelo tempo indicado.
+Ultrapassar a tolerancia ou inverter pelo menos seis pontos antes de confirmar
+a etapa zera o cofre; volte a 0..10 para recomecar. OPEN permanece ate nova partida.
 
-No monitor do gateway atualizado a 115200 baud, o esperado e:
+## Partidas e dificuldade
+
+| Dificuldade | Cores | Alvos | Prazo padrao | Tolerancia | Permanencia |
+| --- | --- | --- | --- | --- | --- |
+| Facil | 5 | 3 | 180 s | +/-5 | 500 ms |
+| Medio | 8 | 5 | 120 s | +/-3 | 400 ms |
+| Dificil | 12 | 7 | 90 s | +/-2 | 300 ms |
+
+O prazo pode ser ajustado entre 5 e 1800 segundos antes de iniciar. A semente
+varia a combinacao por partida. Firmware e backend usam as mesmas regras.
+
+- **Iniciar** cria ID novo, limpa progresso e envia configuracao aos nos.
+- O tempo corre desde o clique, inclusive durante a sincronizacao.
+- **Reiniciar** interrompe a partida, cria outro ID e coloca ambos em espera;
+  clique em Iniciar para jogar novamente. Nao e preciso apertar RESET.
+- Cada no envia heartbeat aproximadamente a cada segundo, mesmo parado. A tela
+  considera offline apos 10 segundos sem estado recebido.
+- Desconexoes nao pausam o timer. Ao retornar, a configuracao vigente e
+  reconciliada. Reboot de um no perde seu progresso local; o prazo nao e renovado.
+- Eventos antigos ou apos o fim do prazo nao causam vitoria. O backend declara
+  vitoria apenas com os dois desafios concluidos na mesma partida.
+- Reiniciar o servidor abandona a partida atual e coloca o hardware em espera.
+  O contador de IDs fica em `data/game-id.json`, ignorado pelo Git. Nao apague
+  esse arquivo durante uma sessao de hardware.
+
+## Comunicacao didatica
+
+Continuam as funcoes `envia()`, `recebe()` e `enviaAck()`, com arrays e espera
+sequencial. Fluxo normal: **RTS -> CTS -> DATA -> ACK**. Timeout de 1 segundo,
+tres tentativas, espera aleatoria de 50..200 ms; se falhar, repetir apos 1 segundo.
+Entradas continuam sendo lidas durante as esperas. CRC16 ligado, auto ACK desligado.
+
+| Bytes | Conteudo |
+| --- | --- |
+| 0 | Destino |
+| 1 | Origem |
+| 2 | DATA=0, ACK=1, RTS=2, CTS=3, CONFIG=4 |
+| 3 | ID da transacao, 0..255 |
+| 4..7 | Valor do jogo ou configuracao, uint32 |
+| 8..11 | ID da partida, uint32 |
+
+A copia dos uint32 usa a ordem de bytes nativa dos Nanos AVR. O backend nao le
+pacotes binarios: recebe linhas de texto do gateway a 115200 baud.
+
+O gateway responde **CONFIG** quando o no ainda nao conhece a partida. CONFIG
+usa dificuldade no byte baixo e semente de 16 bits nos dois bytes seguintes do
+valor. O no cancela a mensagem antiga, reinicia seu desafio e envia o estado
+com o ID novo. CONFIG repetido nao zera progresso. Todas as trocas sao iniciadas
+pelos nos; o gateway nao disputa o meio enviando comandos espontaneos.
+
+O gateway confirma DATA repetido sem reaplicar. O jogo valida cada entrada
+localmente; snapshots podem pular estados intermediarios no transporte, mas a
+proxima mensagem traz o estado mais recente. ACK significa aceito no gateway,
+nao armazenamento duravel no backend. Heartbeats permitem reenviar o estado caso
+a linha USB seja perdida. Sem banco de ranking ou historico permanente nesta fase.
+
+Comandos seriais, sempre terminados por newline:
 
 ```text
-BUTTONS state=PLAYING steps=0/5 last=NONE errors=0
-BUTTONS state=PLAYING steps=1/5 last=AMARELO errors=0
-BUTTONS state=PLAYING steps=2/5 last=VERMELHO errors=0
-BUTTONS state=PLAYING steps=3/5 last=VERDE errors=0
-BUTTONS state=PLAYING steps=4/5 last=AZUL errors=0
-BUTTONS state=DONE steps=5/5 last=PRETO errors=0
+START 100 1 1234
+STOP 101
+DROP CTS
+DROP DATA
+DROP ACK
+PING
 ```
 
-O no valida cada pressionamento localmente, inclusive enquanto o radio aguarda
-ACK. A antiga FIFO de eventos brutos foi substituida por snapshots de progresso.
-Uma transacao em voo e imutavel; ao termina-la, a proxima envia o estado mais
-recente. Alguns estados intermediarios podem nao aparecer no gateway durante
-pressionamentos rapidos ou falhas de enlace, mas a conclusao local permanece
-disponivel para envio. Nao se preserva um historico de todas as cores.
+Nao envie manualmente START/STOP enquanto o backend estiver controlando a porta.
+Ao testar manualmente, use IDs crescentes. `a` e `d` continuam como aliases de
+DROP ACK e DROP DATA, mas agora tambem precisam de newline no Monitor Serial.
 
-O bit 30 de `value` indica snapshot dos botoes; bits 0..2 representam ultima
-cor (0 nenhuma), 8..10 progresso, 11 conclusao, 16..23 erros (satura em 255) e
-24..27 tamanho da sequencia. O pacote tem 8 bytes. Cores simples tambem sao
-aceitas se enviadas nesse formato, sem inferir progresso delas. Atualize as
-tres placas para a comunicacao simplificada.
+A linha `EVENT node=1 game=100 value=...` e consumida pelo backend. Os numeros
+codificam o estado do desafio; a interface mostra progresso e erros legiveis.
+Snapshot dos botoes: tag bit 30, ultima cor 0..2, progresso 8..11, DONE 12,
+erros 16..23, tamanho 24..27. Cofre: tag bit 31, posicao 0..6, progresso 8..10,
+estado 11..12, erros 16..23 e ultimo erro 24..25.
 
-Se a transmissao falhar, o no retenta automaticamente o pacote pendente e depois
-envia o estado atual. Reiniciar apaga o progresso.
+## Diagnostico e verificacao
 
-Teste a sequencia completa; reinicie e erre propositalmente na terceira cor;
-confira `steps=0/5 errors=1`. Segure um botao e confira que nao repete o passo.
-Envie `a` no gateway antes do preto final para testar retransmissao sem aplicar
-a conclusao duas vezes. O pacote de teste descartado pode ser do cofre se o
-no 2 tambem estiver transmitindo; para isolar, desligue o no 2 nesse teste.
+O painel mostra quadros recebidos/enviados, pedidos repetidos, duplicatas,
+timeouts observados no gateway, descartes e tempo de RTS ate envio de ACK.
+**Exportar evidencias** salva um JSON local com estado, contadores e as ultimas
+200 linhas. Os contadores acumulam desde o inicio do servidor, entre partidas.
 
-## Ligacao em cada Nano
-
-Desligue a alimentacao antes de montar. Confira os nomes impressos no modulo;
-nao deduza a posicao dos pinos pela orientacao de uma foto.
-
-| nRF24L01+ | Nano classico |
-| --- | --- |
-| VCC | 3,3 V (nunca 5 V no modulo sem adaptador/regulador) |
-| GND | GND |
-| CE | D7 |
-| CSN / CS | D8 |
-| SCK | D13 |
-| MOSI | D11 |
-| MISO | D12 |
-| IRQ | Sem conexao |
-
-Use fios curtos e um capacitor de aproximadamente 10 uF entre VCC e GND perto
-do radio, respeitando a polaridade. Modulos PA/LNA com antena externa precisam
-de fonte de 3,3 V apropriada; nao conte com a saida do Nano para alimenta-los.
-Uma fonte separada precisa compartilhar GND com o Nano. A6 deve ficar livre
-neste teste, pois e usado para gerar uma semente aleatoria de inicializacao.
-
-## Compilar e gravar com Arduino IDE
-
-1. No Gerenciador de Placas, instale **Arduino AVR Boards**, se necessario.
-2. No Gerenciador de Bibliotecas, instale **RF24**, de **TMRh20**.
-3. Abra `firmware/CommunicationTest/CommunicationTest.ino`. Mantenha todos os
-   arquivos `.h` na mesma pasta; eles aparecem em outras abas do sketch.
-4. Em **Ferramentas > Placa**, selecione **Arduino Nano**. Em **Processador**,
-   selecione **ATmega328P**. Se o upload falhar por sincronizacao, tente
-   **ATmega328P (Old Bootloader)**. Selecione a porta USB correspondente.
-5. Clique em **Verificar** para compilar.
-6. Conecte uma placa por vez. Altere `#define NODE_ID 0` no inicio do sketch:
-   use **0** para o gateway, **1** para o primeiro no e **2** para o segundo.
-   Clique em **Carregar** para cada placa e etiquete seu papel.
-7. Mantenha os tres alimentados. Selecione a porta do gateway e abra o
-   **Monitor Serial** a **115200 baud**.
-
-O mesmo sketch serve para as tres placas; apenas `NODE_ID` muda entre uploads.
-Feche outros programas que estejam usando a porta serial antes de carregar.
-
-O esperado e `BOOT node=0`, `READY`, e ciclos `RX RTS`, `TX CTS`, `RX DATA`,
-`APPLY node=1 value=...`, `BUTTONS state=...`, `TX ACK`. Devem aparecer eventos dos dois nos.
-No no 1, pressione um botao; no no 2, gire o potenciometro. No monitor de cada no, procure
-`DELIVERED attempts=...`.
-
-## Testes de recuperacao
-
-1. No monitor do gateway envie `a`: o proximo ACK sera descartado. O no deve
-   retransmitir; o gateway imprime `DUPLICATE` e confirma sem repetir `APPLY`.
-2. Envie `d`: o proximo DATA sera ignorado. Deve ocorrer retransmissao e um unico
-   `APPLY` para aquela transacao.
-3. Desligue o gateway e acompanhe um no. Apos tres tentativas, ele imprime
-   `Pacote nao confirmado apos 3 tentativas`, espera 1 segundo e tenta novamente.
-   Religue o gateway: o no deve confirmar e continuar sem comando `r`.
-4. Mantenha os dois nos transmitindo para observar disputa e repeticoes.
-
-## Limites desta etapa
-
-O algoritmo acima e uma base didatica. ACK significa aceito no gateway, nao
-persistido em backend. A deduplicacao e volatil e so compara a ultima mensagem:
-nao existe sessao, versao de protocolo nem identificador de partida. Nao garante
-separacao entre dados antigos e uma nova partida apos reiniciar as placas.
-
-A futura integracao deve incluir ID de partida, reconciliacao de estado e
-confirmacao de entrega ao backend. Nao ha troca automatica de canal, autenticacao
-nem garantia de entrega sob interferencia continua. Canal 76 e apenas um ponto
-de partida; alterar o canal exige regravar os tres com o mesmo valor.
-
-Nao confunda `TX` com entrega: somente `DELIVERED` confirma o ACK no no.
-Testes por descarte simulado verificam a logica, mas nao substituem testes
-fisicos com os tres radios e com interferencia real.
-
-Testes de logica no computador (nao substituem compilacao AVR nem
-teste eletrico):
+Os botoes de descarte armam **o proximo quadro do tipo**, inclusive heartbeat
+de qualquer no. Verifique `TEST: ... descartado` e o incremento dos contadores.
+Perda de ACK deve resultar em DUPLICATE e outro ACK, sem reaplicar a conclusao.
+Repeticao de RTS nao prova colisao. O chip nao informa ao backend quantos CRCs
+foram descartados. Simulacao nao demonstra resistencia a ruido fisico.
 
 ```sh
-c++ -std=c++11 -Wall -Wextra -Werror tests/buttons_test.cpp -o /tmp/escape-room-buttons-test
-/tmp/escape-room-buttons-test
-c++ -std=c++11 -Wall -Wextra -Werror tests/potentiometer_test.cpp -o /tmp/escape-room-pot-test
-/tmp/escape-room-pot-test
-c++ -std=c++11 -Wall -Wextra -Werror tests/safe_lock_test.cpp -o /tmp/escape-room-safe-test
-/tmp/escape-room-safe-test
-c++ -std=c++11 -Wall -Wextra -Werror tests/button_challenge_test.cpp -o /tmp/escape-room-button-challenge-test
-/tmp/escape-room-button-challenge-test
+npm test
+npm run test:firmware
+# Opcional: Arduino CLI instalado, core AVR e RF24 ja disponiveis
+npm run test:firmware -- --compile
 ```
 
-Testes da comunicacao real do sketch com radio simulado:
+Testes de firmware precisam de Python 3 e compilador C++. A compilacao AVR
+opcional usa o Arduino CLI do PATH ou o instalado com Arduino IDE no macOS.
+Os testes nao gravam placas.
 
-```sh
-c++ -std=c++11 -Wall -Wextra -Werror -Itests/stubs -DNODE_ID=0 tests/simple_communication_test.cpp -o /tmp/escape-room-simple-gateway-test
-/tmp/escape-room-simple-gateway-test
-c++ -std=c++11 -Wall -Wextra -Werror -Itests/stubs -DNODE_ID=1 tests/simple_communication_test.cpp -o /tmp/escape-room-simple-node-test
-/tmp/escape-room-simple-node-test
-```
+Roteiro completo: [docs/TESTING.md](docs/TESTING.md).
+Plano e commits: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).

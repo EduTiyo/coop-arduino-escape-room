@@ -5,6 +5,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { Game } from './game.js';
 import { SerialGateway, listPorts } from './serial.js';
 import { SimulatedGateway } from './simulator.js';
+import { Diagnostics } from './diagnostics.js';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export function persistentIds(directory = resolve(root, 'data')) {
@@ -19,14 +20,15 @@ export function persistentIds(directory = resolve(root, 'data')) {
   };
 }
 export function createApp({ simulated = false, nextId = persistentIds(), transport = simulated ? new SimulatedGateway() : new SerialGateway() } = {}) {
-  const game = new Game(nextId), streams = new Set(), logs = [];
+  const game = new Game(nextId), streams = new Set(), logs = [], diagnostics = new Diagnostics();
   let lastError = null;
-  function state() { return { ...game.view(), simulated, connection: { connected: transport.connected, path: transport.path, error: lastError }, logs }; }
+  function state() { return { ...game.view(), simulated, connection: { connected: transport.connected, path: transport.path, error: lastError }, metrics: diagnostics.view(), logs }; }
   function broadcast() {
     const data = `data: ${JSON.stringify(state())}\n\n`;
     for (const stream of streams) if (!stream.write(data)) { stream.end(); streams.delete(stream); }
   }
   function line(text) {
+    diagnostics.observe(text);
     logs.push({ time: Date.now(), text }); if (logs.length > 200) logs.shift();
     const event = /^EVENT node=([12]) game=(\d+) value=(\d+)$/.exec(text);
     if (event) game.receive(Number(event[1]), Number(event[2]), Number(event[3]));
@@ -35,7 +37,10 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
   }
   transport.on('line', line);
   transport.on('connection', connected => {
-    if (connected) { lastError = null; transport.write(game.command()); }
+    if (connected) {
+      lastError = null;
+      try { transport.write(game.command()); } catch (error) { lastError = error.message; }
+    }
     broadcast();
   });
   if (simulated) transport.write(game.command());
@@ -49,6 +54,7 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
+      if (req.method === 'GET' && url.pathname === '/api/evidence') return json(res, 200, { generatedAt: new Date().toISOString(), ...state(), limitations: ['Simulacao nao mede interferencia RF.', 'ACK enviado nao comprova recebimento pelo no.', 'Pedidos repetidos nao provam colisao.', 'Latencia medida no gateway de RTS ate envio de ACK.', 'Log limitado as ultimas 200 linhas; contadores desde o inicio do servidor.'] });
       if (req.method === 'GET' && url.pathname === '/api/state') return json(res, 200, state());
       if (req.method === 'GET' && url.pathname === '/api/ports') return json(res, 200, simulated ? [] : await listPorts());
       if (req.method === 'GET' && url.pathname === '/api/events') {
@@ -94,10 +100,10 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const simulated = process.argv.includes('--simulate');
-  const { server, transport } = createApp({ simulated });
+  const { server, transport, close } = createApp({ simulated });
   const port = Number(process.env.PORT || 3000);
   server.listen(port, '127.0.0.1', () => console.log(`Escape room: http://127.0.0.1:${port} (${simulated ? 'simulado' : 'USB real'})`));
   if (!simulated && process.env.SERIAL_PORT) transport.connect(process.env.SERIAL_PORT);
-  const stop = () => server.close(() => process.exit(0));
+  const stop = () => { close(); server.close(() => process.exit(0)); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);
 }

@@ -3,13 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=22" },
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "start": "node backend/server.js",
     "dev": "node --watch backend/server.js",
     "simulate": "node backend/server.js --simulate",
     "test": "node --test backend/*.test.js",
-    "ports": "node backend/ports.js"
+    "ports": "node backend/ports.js",
+    "test:firmware": "python3 scripts/test-firmware.py"
   },
-  "dependencies": { "serialport": "^13.0.0" }
+  "dependencies": {
+    "serialport": "^13.0.0"
+  }
 }

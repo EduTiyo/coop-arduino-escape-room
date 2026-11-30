@@ -153,9 +153,9 @@ void leComandoSerial() {
       memset(jaRecebeu, 0, sizeof(jaRecebeu));
       Serial.print(F("COMMAND STOP game=")); Serial.println(partidaAtual);
     } else if (strcmp(comandoSerial, "PING") == 0) Serial.println(F("READY gateway"));
-    else if (strcmp(comandoSerial, "DROP ACK") == 0 || strcmp(comandoSerial, "a") == 0) dropNextAck = true;
-    else if (strcmp(comandoSerial, "DROP DATA") == 0 || strcmp(comandoSerial, "d") == 0) dropNextData = true;
-    else if (strcmp(comandoSerial, "DROP CTS") == 0) dropNextCts = true;
+    else if (strcmp(comandoSerial, "DROP ACK") == 0 || strcmp(comandoSerial, "a") == 0) { dropNextAck = true; Serial.println(F("FAULT armed=ACK")); }
+    else if (strcmp(comandoSerial, "DROP DATA") == 0 || strcmp(comandoSerial, "d") == 0) { dropNextData = true; Serial.println(F("FAULT armed=DATA")); }
+    else if (strcmp(comandoSerial, "DROP CTS") == 0) { dropNextCts = true; Serial.println(F("FAULT armed=CTS")); }
     else Serial.println(F("COMMAND ERROR"));
     tamanhoComando = 0;
   }

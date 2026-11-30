@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { SerialPort } from 'serialport';
 
 export class SerialGateway extends EventEmitter {
-  constructor() { super(); this.connected = false; this.path = null; this.port = null; this.retry = null; this.generation = 0; }
+  constructor(Port = SerialPort, retryMs = 2000) { super(); this.Port = Port; this.retryMs = retryMs; this.connected = false; this.path = null; this.port = null; this.retry = null; this.generation = 0; }
   connect(path) {
     this.disconnect();
     this.path = path;
@@ -10,11 +10,11 @@ export class SerialGateway extends EventEmitter {
     const open = () => {
       if (generation !== this.generation) return;
       let buffer = '';
-      const port = this.port = new SerialPort({ path, baudRate: 115200, autoOpen: false });
+      const port = this.port = new this.Port({ path, baudRate: 115200, autoOpen: false });
       const disconnected = () => {
-        if (generation !== this.generation) return;
+        if (generation !== this.generation || this.port !== port) return;
         this.connected = false; this.emit('connection', false);
-        if (!this.retry) this.retry = setTimeout(() => { this.retry = null; open(); }, 2000);
+        if (!this.retry) this.retry = setTimeout(() => { this.retry = null; open(); }, this.retryMs);
       };
       port.on('data', chunk => {
         if (generation !== this.generation) return;
@@ -28,9 +28,14 @@ export class SerialGateway extends EventEmitter {
           if (line) this.emit('line', line);
         }
       });
-      port.on('error', error => { this.emit('line', `SERIAL ERROR ${error.message}`); if (!port.isOpen) disconnected(); });
+      port.on('error', error => {
+        if (generation !== this.generation || this.port !== port) return;
+        this.emit('line', `SERIAL ERROR ${error.message}`);
+        if (port.isOpen) port.close(); else disconnected();
+      });
       port.on('close', disconnected);
       port.on('open', () => {
+        if (generation !== this.generation) { port.close(); return; }
         setTimeout(() => { if (generation === this.generation && port.isOpen) port.write('PING\n', error => { if (error) this.emit('line', `SERIAL ERROR ${error.message}`); }); }, 2000).unref();
       });
       port.open();

@@ -70,3 +70,9 @@ test('regras deterministicas mantem faixas e dificuldades', () => {
     assert.ok(config.targets.every((target, i) => i % 2 ? target >= 15 && target <= 30 : target >= 70 && target <= 85));
   }
 });
+
+test('fixture compartilhada com C++ mantem a mesma sequencia no frontend e Nano', () => {
+  const config = rules(1, 1234);
+  assert.deepEqual(config.buttons, [3, 5, 4, 2, 3]);
+  assert.deepEqual(config.targets, [71, 29, 85]);
+});

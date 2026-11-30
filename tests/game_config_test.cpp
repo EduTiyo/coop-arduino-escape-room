@@ -4,6 +4,8 @@
 #include <stdio.h>
 
 int main() {
+  const uint8_t goldenColors[] = {3, 5, 4, 2, 3};
+  const uint8_t goldenTargets[] = {71, 29, 85};
   for (uint8_t difficulty = 1; difficulty <= 3; ++difficulty) {
     ButtonChallenge challenge;
     challenge.configure(difficulty, 1234);
@@ -11,6 +13,7 @@ int main() {
     for (uint8_t i = 0; i < buttonCount(difficulty); ++i) {
       const uint8_t color = nextGameRandom(seed) % 5 + 1;
       assert(challenge.expectedColor() == color);
+      if (difficulty == 1) assert(color == goldenColors[i]);
       challenge.press(color);
     }
     assert(challenge.done());
@@ -27,6 +30,7 @@ int main() {
     for (uint8_t i = 0; i < safeCount(difficulty); ++i) {
       const uint8_t offset = nextGameRandom(seed) % 16;
       const uint8_t target = i % 2 == 0 ? 70 + offset : 15 + offset;
+      if (difficulty == 1) assert(target == goldenTargets[i]);
       lock.update(target, time += 100);
       lock.update(target, time += 600);
       assert(lock.completed() == i + 1);

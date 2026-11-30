@@ -51,3 +51,12 @@ descarte de CTS/DATA/ACK e funcionamento com os dois nos ativos.
 Simulacao verifica software, nao alcance, alimentacao, contato ou interferencia
 de RF. Repeticao de RTS observada nao prova colisao. CRC rejeitado pelo chip
 nao aparece como contador de corrupcao no backend.
+
+## Resultado da implementacao
+
+As cinco etapas acima foram implementadas em commits separados. Testes de regras,
+protocolo, configuracao, partidas, API/SSE, simulador e reconexao serial passaram;
+os tres papeis foram compilados para Nano ATmega328P. A interface foi entregue
+localmente, sem publicacao. Teste fisico e inspecao visual no navegador ficaram
+pendentes por indisponibilidade dos respectivos dispositivos nesta sessao.
+Veja `TESTING.md` para executar essas verificacoes.

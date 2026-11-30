@@ -30,6 +30,13 @@ test('API simulada: sincronizar, vencer, reiniciar e rejeitar entrada invalida',
   const started = await post('/api/start', { difficulty: 1, seconds: 30 });
   assert.equal(started.code, 200);
   await waitFor(async () => (await get()).phase === 'playing');
+  const streamAbort = new AbortController();
+  const stream = await fetch(base + '/api/events', { signal: streamAbort.signal });
+  assert.match(stream.headers.get('content-type'), /text\/event-stream/);
+  const reader = stream.body.getReader();
+  assert.match(new TextDecoder().decode((await reader.read()).value), /data:/);
+  assert.match(new TextDecoder().decode((await reader.read()).value), /data:/);
+  await reader.cancel(); streamAbort.abort();
   let state = await get();
   const oldId = state.id;
   await post('/api/fault', { type: 'ACK' });
@@ -40,6 +47,12 @@ test('API simulada: sincronizar, vencer, reiniciar e rejeitar entrada invalida',
   await waitFor(async () => (await get()).phase === 'won');
   state = await get();
   assert.equal(state.nodes[1].done, true); assert.equal(state.nodes[2].done, true);
+  const evidenceResponse = await fetch(base + '/api/evidence');
+  assert.equal(evidenceResponse.status, 200);
+  const evidence = await evidenceResponse.json();
+  assert.equal(evidence.simulated, true);
+  assert.ok(evidence.metrics.drops >= 1 && evidence.metrics.duplicates >= 1);
+  assert.ok(evidence.limitations.length > 0);
   const reset = await post('/api/reset');
   assert.equal(reset.data.phase, 'idle'); assert.ok(reset.data.id > oldId);
   assert.equal((await post('/api/sim/position', { position: 101 })).code, 400);

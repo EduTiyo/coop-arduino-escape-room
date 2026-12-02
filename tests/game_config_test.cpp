@@ -4,21 +4,28 @@
 #include <stdio.h>
 
 int main() {
-  const uint8_t goldenColors[] = {3, 5, 4, 2, 3};
+  const uint8_t goldenColors[5][9] = {{1,5,2,4,3}, {2,1,4,5,3,5}, {1,4,5,2,3,1,5}, {2,3,4,5,1,4,1,2}, {3,2,1,5,4,5,1,4,5}};
   const uint8_t goldenTargets[] = {71, 29, 85};
   for (uint8_t difficulty = 1; difficulty <= 3; ++difficulty) {
     ButtonChallenge challenge;
     challenge.configure(difficulty, 1234);
-    uint16_t seed = 1234;
-    for (uint8_t i = 0; i < buttonCount(difficulty); ++i) {
-      const uint8_t color = nextGameRandom(seed) % 5 + 1;
-      assert(challenge.expectedColor() == color);
-      if (difficulty == 1) assert(color == goldenColors[i]);
-      challenge.press(color);
+    for (uint8_t round = 0; round < 5; ++round) {
+      assert(challenge.arm(round, 0));
+      bool seen[6] = {};
+      const uint8_t length = buttonCount(difficulty) + round;
+      assert(challenge.length() == length);
+      for (uint8_t i = 0; i < length; ++i) {
+        const uint8_t color = challenge.expectedColor();
+        if (difficulty == 1) assert(color == goldenColors[round][i]);
+        seen[color] = true;
+        challenge.press(color);
+      }
+      for (uint8_t color = 1; color <= 5; ++color) assert(seen[color]);
     }
     assert(challenge.done());
     challenge.configure(difficulty, 1234);
-    assert(!challenge.done() && challenge.completed() == 0 && challenge.errors() == 0);
+    assert(!challenge.done() && challenge.rounds() == 0 && challenge.errors() == 0);
+    uint16_t seed;
 
     SafeLock lock;
     lock.configure(difficulty, 1234);

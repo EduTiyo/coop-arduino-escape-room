@@ -11,10 +11,19 @@ parser.add_argument('--compile', action='store_true', help='Compilar os tres pap
 args = parser.parse_args()
 root = pathlib.Path(__file__).resolve().parent.parent
 with tempfile.TemporaryDirectory(prefix='escape-room-check-') as directory:
-    for name in ('buttons', 'potentiometer', 'safe_lock', 'button_challenge', 'game_config'):
+    for name in ('buttons', 'potentiometer', 'safe_lock', 'button_challenge', 'game_config', 'safe_start_jitter'):
         executable = str(pathlib.Path(directory) / name)
         subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', str(root / 'tests' / (name + '_test.cpp')), '-o', executable], check=True)
         subprocess.run([executable], check=True)
+    executable = str(pathlib.Path(directory) / 'contention')
+    subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', '-I' + str(root / 'tests/stubs'), str(root / 'tests/radio_contention_test.cpp'), '-o', executable], check=True)
+    subprocess.run([executable], check=True)
+    executable = str(pathlib.Path(directory) / 'idle-buttons')
+    subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', '-I' + str(root / 'tests/stubs'), str(root / 'tests/buttons_idle_test.cpp'), '-o', executable], check=True)
+    subprocess.run([executable], check=True)
+    executable = str(pathlib.Path(directory) / 'fifo')
+    subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', '-I' + str(root / 'tests/stubs'), str(root / 'tests/radio_fifo_test.cpp'), '-o', executable], check=True)
+    subprocess.run([executable], check=True)
     for role in (0, 1):
         executable = str(pathlib.Path(directory) / ('radio' + str(role)))
         subprocess.run(['c++', '-std=c++11', '-Wall', '-Wextra', '-Werror', '-I' + str(root / 'tests/stubs'), '-DNODE_ID=' + str(role), str(root / 'tests/simple_communication_test.cpp'), '-o', executable], check=True)

@@ -16,11 +16,22 @@ class RF24 {
   std::deque<TestFrame> incoming;
   std::vector<TestFrame> outgoing;
   std::function<void(TestFrame)> onWrite;
+  std::function<void()> onAvailable;
+  std::function<void()> onStartListening;
+  std::array<byte, 5> readingAddress = {}, writingAddress = {};
+  unsigned rxDrops = 0;
   bool listening = true;
   bool begin() { return true; }
   void stopListening() { listening = false; }
-  void startListening() { listening = true; }
-  bool available() { return listening && !incoming.empty(); }
+  void startListening() { listening = true; if (onStartListening) onStartListening(); }
+  bool receive(const TestFrame &frame, const std::array<byte, 5> &address) {
+    if (!listening || address != readingAddress) return false;
+    if (incoming.size() >= 3) { ++rxDrops; return false; }
+    incoming.push_back(frame);
+    return true;
+  }
+  uint8_t flush_rx() { incoming.clear(); return 0; }
+  bool available() { if (onAvailable) onAvailable(); return listening && !incoming.empty(); }
   void read(void *destination, uint8_t size) {
     memcpy(destination, incoming.front().data(), size);
     incoming.pop_front();
@@ -40,6 +51,6 @@ class RF24 {
   bool setDataRate(uint8_t) { return true; }
   void disableDynamicPayloads() {}
   void setPayloadSize(uint8_t) {}
-  void openWritingPipe(const uint8_t *) {}
-  void openReadingPipe(uint8_t, const uint8_t *) {}
+  void openWritingPipe(const uint8_t *address) { memcpy(writingAddress.data(), address, 5); }
+  void openReadingPipe(uint8_t, const uint8_t *address) { memcpy(readingAddress.data(), address, 5); }
 };

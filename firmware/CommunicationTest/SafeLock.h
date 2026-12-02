@@ -30,11 +30,22 @@ class SafeLock {
       if (!heldFor(now)) return;
       status_ = PLAYING;
       anchor_ = extreme_ = position;
+      leftStart_ = false;
       holding_ = false;
       ++revision_;
       return;
     }
 
+    // 0..10 e uma faixa de preparacao. Nao conte ruido nessa mesma faixa
+    // como inversao antes de o jogador iniciar o primeiro movimento.
+    if (step_ == 0 && !leftStart_) {
+      if (position <= 10) {
+        anchor_ = extreme_ = position;
+        holding_ = false;
+        return;
+      }
+      leftStart_ = true;
+    }
     const uint8_t target = targets_[step_];
     const bool increasing = step_ % 2 == 0;
     if (increasing ? position > extreme_ : position < extreme_) extreme_ = position;
@@ -90,6 +101,7 @@ class SafeLock {
   uint8_t anchor_ = 0;
   uint8_t extreme_ = 0;
   bool holding_ = false;
+  bool leftStart_ = false;
   uint32_t heldSince_ = 0;
   uint32_t revision_ = 0;
 };

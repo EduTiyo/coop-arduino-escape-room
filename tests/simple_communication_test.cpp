@@ -86,6 +86,26 @@ int main() {
   recebe();
   assert(Serial.output.find("EVENT node=1 game=42") != std::string::npos);
   puts("PASS gateway: START, CONFIG e isolamento de partidas");
+  resetRadio();
+  buttonChallenge.configure(2, 1234);
+  Serial.input = "ARM 42 0 0\n";
+  leComandoSerial();
+  TestFrame showRequest = frame(0, 1, RTS, 12, buttonSnapshot(buttonChallenge));
+  colocaPartida(showRequest.data(), 42);
+  radio.incoming.push_back(showRequest);
+  recebe();
+  assert(radio.outgoing.size() == 1 && radio.outgoing[0][2] == ARM);
+  assert(lePartida(radio.outgoing[0].data()) == 42 && leValor(radio.outgoing[0].data()) == 0);
+  resetRadio();
+  buttonChallenge.arm(0, 0);
+  buttonChallenge.press(buttonChallenge.expectedColor() % 5 + 1); // erro invalida ARM anterior
+  TestFrame afterError = frame(0, 1, RTS, 13, buttonSnapshot(buttonChallenge));
+  colocaPartida(afterError.data(), 42);
+  TestFrame afterErrorData = afterError; afterErrorData[2] = DATA;
+  radio.incoming.push_back(afterError); radio.incoming.push_back(afterErrorData);
+  recebe();
+  assert(radio.outgoing[0][2] == CTS); // nao libera uma apresentacao nova com token velho
+  puts("PASS gateway: ARM de rodada atual e rejeicao de ARM anterior ao erro");
 #else
   byte packet[TAMANHO_PACOTE] = {0, 1, RTS, 10, 0, 0, 0, 0};
   colocaValor(packet, 123);
@@ -114,13 +134,17 @@ int main() {
   // envia a conclusao mais recente depois de confirmar a mensagem pendente.
   resetRadio();
   configurado = true;
+  buttonChallenge.arm(0, 0);
   assert(buttonChallenge.press(1));
   enviaAtualizacao();
   assert(temPendente);
   const byte pendingID = pacotePendente[3];
   const uint32_t pendingValue = leValor(pacotePendente);
-  assert(((pendingValue >> 8) & 7) == 1);
-  for (byte color = 2; color <= 5; ++color) buttonChallenge.press(color);
+  assert(((pendingValue >> 3) & 31) == 1);
+  while (!buttonChallenge.done()) {
+    if (!buttonChallenge.inputEnabled()) buttonChallenge.arm(buttonChallenge.rounds(), buttonChallenge.errors());
+    buttonChallenge.press(buttonChallenge.expectedColor());
+  }
   resetRadio();
   radio.onWrite = [&](TestFrame sent) {
     const byte responseType = sent[2] == RTS ? CTS : ACK;
@@ -143,10 +167,19 @@ int main() {
   assert(!envia(0, packet));
   assert(partidaAtual == 44 && dificuldadeAtual == 2 && !temPendente);
   assert(buttonChallenge.length() == 8 && buttonChallenge.completed() == 0);
+  buttonChallenge.arm(0, 0);
   buttonChallenge.press(buttonChallenge.expectedColor());
   configuraPartida(44, 2 | (1234UL << 8)); // comando repetido nao reinicia
   configuraPartida(43, 2 | (1234UL << 8)); // configuracao antiga e ignorada
   assert(buttonChallenge.completed() == 1 && partidaAtual == 44);
   puts("PASS no: CONFIG cancela envio antigo; configuracao repetida e idempotente");
+  resetRadio();
+  buttonChallenge.configure(2, 1234);
+  TestFrame arm = frame(1, 0, ARM, 1, 0);
+  colocaPartida(arm.data(), 44); colocaPartida(packet, 44);
+  radio.incoming.push_back(arm); temPendente = true;
+  assert(!envia(0, packet));
+  assert(buttonChallenge.inputEnabled() && !temPendente);
+  puts("PASS no: ARM libera entrada e cancela snapshot antigo de apresentacao");
 #endif
 }

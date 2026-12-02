@@ -18,7 +18,8 @@ inline void randomSeed(unsigned long) {}
 inline long random(long minimum, long) { return minimum; }
 inline void pinMode(uint8_t, uint8_t) {}
 inline int analogRead(uint8_t) { return 0; }
-inline int digitalRead(uint8_t) { return HIGH; }
+static int fakePressedPin = -1;
+inline int digitalRead(uint8_t pin) { return pin == fakePressedPin ? 0 : HIGH; }
 
 struct TestSerial {
   std::string output;

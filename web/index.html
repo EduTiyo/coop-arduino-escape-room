@@ -2,26 +2,46 @@
 <html lang="pt-BR">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101820"><title>Protocolo de Fuga</title>
+  <meta name="theme-color" content="#101510"><title>Preparar missão</title>
   <link rel="stylesheet" href="/style.css"><script type="module" src="/app.js"></script>
 </head>
-<body>
-  <header><a class="brand" href="/">PROTOCOLO<span>DE FUGA</span></a><div class="header-status"><span id="mode">Conectando…</span><span id="stream-status" role="status">Servidor conectando</span></div></header>
+<body data-screen="menu">
+  <header class="topbar">
+
+    <div class="link-status" aria-label="Estado das estações"><span id="gateway-status" class="status offline">Gateway offline</span><span id="node1-status" class="status offline">Botões offline</span><span id="node2-status" class="status offline">Cofre offline</span></div>
+    <span id="mode" class="mode">Conectando</span>
+  </header>
+  <p id="error" class="error-banner" role="alert" hidden></p>
   <main>
-    <section class="mission-bar" aria-label="Configuração da partida">
-      <div class="serial-controls"><label>Porta do gateway<select id="port"><option value="">Selecione a porta</option></select></label><button id="refresh" class="secondary">Atualizar portas</button><button id="connect" class="secondary">Conectar</button></div>
-      <div class="game-controls"><label>Dificuldade<select id="difficulty"><option value="1">Fácil · 5 cores / 3 alvos</option><option value="2">Médio · 8 cores / 5 alvos</option><option value="3">Difícil · 12 cores / 7 alvos</option></select></label><label>Tempo (segundos)<input id="seconds" type="number" min="5" max="1800" value="180"></label><button id="start">Iniciar partida</button><button id="reset" class="secondary">Reiniciar</button></div>
+    <section id="menu" class="menu-screen" aria-label="Menu da missão">
+      <div class="setup-panel metal">
+        <span class="screw top-left"></span><span class="screw top-right"></span><span class="screw bottom-left"></span><span class="screw bottom-right"></span>
+        <h1 class="setup-title">Preparar missão</h1>
+        <div id="connection-panel" class="connection-panel">
+          <label for="port">Porta do gateway</label>
+          <div class="port-controls"><select id="port"><option value="">Selecione a porta</option></select><button id="refresh" class="secondary" aria-label="Atualizar portas" title="Atualizar portas">↻</button><button id="connect" class="secondary">Conectar</button></div>
+        </div>
+        <div class="setup-controls">
+          <fieldset class="difficulty-picker"><legend>Dificuldade</legend>
+            <div class="difficulty-switches"><label class="difficulty-option"><input type="radio" name="difficulty" value="1" checked><span class="rocker" aria-hidden="true"></span><b>Fácil</b></label><label class="difficulty-option"><input type="radio" name="difficulty" value="2"><span class="rocker" aria-hidden="true"></span><b>Médio</b></label><label class="difficulty-option"><input type="radio" name="difficulty" value="3"><span class="rocker" aria-hidden="true"></span><b>Difícil</b></label></div>
+          </fieldset>
+          <div class="time-setting"><label for="seconds">Tempo (segundos)</label><div class="time-controls"><button type="button" id="time-less" class="secondary" aria-label="Diminuir tempo em 30 segundos">−</button><input id="seconds" type="number" min="5" max="1800" step="1" value="300"><button type="button" id="time-more" class="secondary" aria-label="Aumentar tempo em 30 segundos">+</button></div><output id="menu-time" class="menu-time" aria-live="polite">05:00</output></div>
+        </div>
+        <div class="start-frame"><button id="start" class="primary start-button" disabled>Iniciar missão</button></div>
+        <p id="start-help" class="start-help" role="status">Aguardando conexão.</p>
+      </div>
     </section>
-    <p id="error" class="error" role="alert" hidden></p>
-    <section class="countdown" aria-label="Tempo da missão">
-      <div><p class="eyebrow">MISSÃO COOPERATIVA <span id="game-id"></span></p><h1 id="headline">Dois desafios. Uma saída.</h1><p id="instructions">Conecte o gateway e aguarde os dois nós ficarem online.</p></div>
-      <div class="clock"><span class="eyebrow">TEMPO RESTANTE</span><output id="timer" aria-label="Tempo restante">03:00</output><span id="phase">AGUARDANDO</span></div>
+    <section id="game" class="game-screen" hidden aria-label="Missão em andamento">
+      <div class="mission-heading"><div><p class="eyebrow" id="mission-id">MISSÃO</p><h1 id="mission-title">Cada segundo conta.</h1></div><button id="reset" class="secondary small">Voltar ao menu</button></div>
+      <div class="game-board">
+        <section id="light-console" class="light-console metal" aria-labelledby="lights-title"><span class="screw top-left"></span><span class="screw top-right"></span><span class="screw bottom-left"></span><span class="screw bottom-right"></span><div class="panel-caption"><span>ESTAÇÃO A</span><span>MEMÓRIA</span></div><h2 id="lights-title">Estabilize os circuitos</h2><p id="light-instruction" class="panel-instruction" aria-live="polite">Aguardando sincronização.</p><div id="lamp-grid" class="lamp-grid"></div><div class="console-display"><span id="round-label">CIRCUITO 1 / 5</span><strong id="sequence-phase" aria-live="polite">PREPARANDO</strong><span id="entry-progress">Observe as cinco luzes.</span><div id="entry-steps" class="entry-steps" role="img"></div></div><div class="panel-bottom"><span id="round-progress">0 de 5 circuitos estabilizados</span><span id="buttons-errors">0 erros</span></div><button id="replay" class="secondary replay" hidden>Repetir apresentação</button></section>
+        <section class="bomb-column" aria-label="Tempo restante"><p class="eyebrow">DISPOSITIVO ATIVO</p><div class="bomb"><div class="charges" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><div class="bomb-strap" aria-hidden="true"></div><svg class="bomb-wires" viewBox="0 0 220 90" aria-hidden="true"><path d="M20 65C-10 10 100 0 112 58"/><path d="M125 60C160-15 230 20 195 70"/></svg><div class="detonator"><span class="detonator-label">TEMPO RESTANTE</span><output id="timer" aria-label="Tempo restante">05:00</output><div class="device-indicators" aria-hidden="true"><i></i><i></i><i></i></div></div></div><strong id="phase" class="bomb-status">SINCRONIZANDO</strong><p>As duas estações precisam terminar.</p></section>
+        <section id="safe-console" class="safe-console metal" aria-labelledby="safe-title"><span class="screw top-left"></span><span class="screw top-right"></span><div class="panel-caption"><span>ESTAÇÃO B</span><span>COMBINAÇÃO</span></div><h2 id="safe-title">Destrave o cofre</h2><p id="safe-instruction" class="panel-instruction">Comece entre 0 e 10.</p><div id="safe-model" class="safe-model"><div class="safe-cavity"></div><div class="safe-door"><div class="hinge hinge-top"></div><div class="hinge hinge-bottom"></div><div class="safe-brand">COFRE</div><div class="dial-assembly"><div class="dial-pointer"></div><div class="dial-ticks"></div><div id="safe-wheel" class="safe-wheel"><span class="dial-number n0">0</span><span class="dial-number n25">25</span><span class="dial-number n50">50</span><span class="dial-number n75">75</span><span class="dial-number n100">100</span><div class="dial-knob"></div></div></div><div class="safe-handle" aria-hidden="true"><i></i><i></i><i></i><b></b></div><span class="safe-bolt bolt1"></span><span class="safe-bolt bolt2"></span></div></div><div class="safe-readout"><span>POSIÇÃO <b id="position">—</b></span><span id="safe-target">INICIAR EM 0–10</span></div><p id="safe-help" class="safe-help">Mantenha a posição até confirmar.</p><div id="safe-stages" class="safe-stages" aria-label="Etapas do cofre"></div><div class="panel-bottom"><span id="safe-progress">0 de 3 travas liberadas</span><span id="safe-errors">0 erros</span></div></section>
+      </div>
+      <div id="round-alert" class="round-alert" role="alert" hidden>Sequência incorreta. Os circuitos foram apagados.</div>
+      <section id="simulation" class="simulation" hidden><details open><summary>Bancada virtual · entradas simuladas</summary><div id="sim-buttons" class="sim-buttons"></div><label for="sim-position">Potenciômetro <output id="sim-position-value">0</output></label><input id="sim-position" type="range" min="0" max="100" value="0"><p>Estes controles simulam as entradas. No modo físico, use os Arduinos.</p></details></section>
     </section>
-    <div class="challenge-grid">
-      <section class="challenge" aria-labelledby="buttons-title"><div class="section-heading"><div><p class="eyebrow">NÓ 1 · PAINEL DE CORES</p><h2 id="buttons-title">A sequência</h2></div><span id="node1-link" class="badge">Offline</span></div><p>Pressione uma cor por vez na ordem abaixo. Se errar, comece novamente.</p><ol id="sequence" class="sequence" aria-label="Sequência de cores"></ol><div class="challenge-footer"><strong id="buttons-progress">0 / 5 cores</strong><span id="buttons-errors">0 erros</span></div><progress id="buttons-bar" max="5" value="0" aria-label="Progresso das cores"></progress><p id="buttons-result" class="result">Aguardando partida.</p></section>
-      <section class="challenge" aria-labelledby="safe-title"><div class="section-heading"><div><p class="eyebrow">NÓ 2 · POTENCIÔMETRO</p><h2 id="safe-title">O cofre</h2></div><span id="node2-link" class="badge">Offline</span></div><p id="safe-help">Comece entre 0 e 10 e mantenha a posição para armar o cofre.</p><div class="dial-reading"><span>POSIÇÃO ATUAL</span><output id="position">—</output><span>/ 100</span></div><meter id="position-meter" min="0" max="100" value="0" aria-label="Posição do potenciômetro"></meter><ol id="targets" class="targets"></ol><div class="challenge-footer"><strong id="safe-progress">0 / 3 alvos</strong><span id="safe-errors">0 erros</span></div><p id="safe-result" class="result">Aguardando partida.</p></section>
-    </div>
-    <section id="simulation" class="simulation" hidden><div><p class="eyebrow">BANCADA VIRTUAL</p><h2>Entradas simuladas</h2><p>Estes controles substituem as entradas físicas. Não medem interferência de rádio.</p></div><div id="sim-buttons" class="sim-buttons"></div><label>Posição do potenciômetro: <output id="sim-position-value">0</output><input id="sim-position" type="range" min="0" max="100" value="0"></label></section>
-    <section class="diagnostics" id="diagnostics"><div class="section-heading"><div><p class="eyebrow">OBSERVABILIDADE</p><h2>Comunicação</h2></div><button id="export" class="secondary">Exportar evidências</button></div><p id="metric-note">Quadros observados no gateway; envio de ACK não comprova seu recebimento pelo nó.</p><div id="metrics" class="metrics"></div><div class="faults"><span>Descartar o próximo:</span><button class="secondary fault" data-type="CTS">CTS</button><button class="secondary fault" data-type="DATA">DATA</button><button class="secondary fault" data-type="ACK">ACK</button><span id="fault-state" role="status"></span></div><details><summary>Log do gateway</summary><pre id="logs" tabindex="0" aria-label="Log de comunicação"></pre></details></section>
-  </main><footer>Arduino Nano + RF24 · RTS / CTS / DATA / ACK · Aplicação local</footer>
+    <details id="diagnostics" class="diagnostics"><summary>Central técnica e evidências</summary><div class="diagnostic-content"><label class="sound-option"><input id="sound" type="checkbox" checked>Sons e alertas</label><p id="metric-note">Quadros observados no gateway. ACK enviado não comprova seu recebimento.</p><div id="metrics" class="metrics"></div><div class="faults"><span>Descartar o próximo:</span><button class="secondary fault" data-type="CTS">CTS</button><button class="secondary fault" data-type="DATA">DATA</button><button class="secondary fault" data-type="ACK">ACK</button><span id="fault-state"></span><button id="export" class="secondary">Exportar evidências</button></div><pre id="logs" tabindex="0" aria-label="Log do gateway"></pre></div></details>
+  </main>
+  <section id="result" class="result-overlay" hidden aria-labelledby="result-title"><div class="result-card metal"><p id="result-code" class="eyebrow">MISSÃO CONCLUÍDA</p><h2 id="result-title">Vocês escaparam.</h2><p id="result-copy">Cinco circuitos estabilizados. Cofre aberto.</p><button id="result-menu" class="primary">Preparar outra missão</button></div></section>
 </body></html>

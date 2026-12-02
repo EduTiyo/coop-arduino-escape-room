@@ -120,7 +120,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   const simulated = process.argv.includes('--simulate');
   const { server, transport, close } = createApp({ simulated });
   const port = Number(process.env.PORT || 3000);
-  server.listen(port, '127.0.0.1', () => console.log(`Escape room: http://127.0.0.1:${port} (${simulated ? 'simulado' : 'USB real'})`));
+  const host = process.env.HOST || '0.0.0.0';
+  server.listen(port, host, () => console.log(`Escape room: http://${host}:${port} (${simulated ? 'simulado' : 'USB real'})`));
   if (!simulated && process.env.SERIAL_PORT) transport.connect(process.env.SERIAL_PORT);
   const stop = () => { close(); server.close(() => process.exit(0)); };
   process.on('SIGINT', stop); process.on('SIGTERM', stop);

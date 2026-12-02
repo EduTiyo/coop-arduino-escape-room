@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluxo de transmissão entre os Arduinos</title>
+<style>
+:root { color-scheme: light; font: 17px/1.6 system-ui, sans-serif; color: #17242f; background: #eef1f4; }
+* { box-sizing: border-box; }
+body { max-width: 960px; margin: 36px auto; padding: 0 20px; }
+main { background: white; padding: 42px; border: 1px solid #d2dae1; border-radius: 10px; }
+h1 { font-size: 2rem; line-height: 1.15; margin: 0 0 18px; }
+h2 { margin-top: 36px; font-size: 1.25rem; border-bottom: 1px solid #d2dae1; padding-bottom: 8px; }
+p { margin: 12px 0; }
+.kicker { color: #436079; font-size: .8rem; font-weight: 700; text-transform: uppercase; letter-spacing: .09em; }
+.diagram { white-space: pre; overflow-x: auto; padding: 20px; border: 1px solid #ced9e1; background: #f6f8fa; font: 15px/1.8 ui-monospace, monospace; }
+.note { border-left: 4px solid #25668d; padding: 12px 18px; background: #edf5fa; }
+table { width: 100%; border-collapse: collapse; font-size: .9rem; }
+th, td { border-bottom: 1px solid #d2dae1; padding: 10px; text-align: left; vertical-align: top; }
+th { background: #edf1f5; }
+li { margin: 9px 0; }
+code { font-family: ui-monospace, monospace; font-size: .9em; }
+footer { border-top: 1px solid #d2dae1; margin-top: 32px; padding-top: 14px; font-size: .8rem; color: #536477; }
+@media(max-width:600px) { body { margin: 12px auto; padding: 0 10px; } main { padding: 24px 18px; } h1 { font-size: 1.6rem; } }
+@media print { :root { background: white; font-size: 11pt; } body { max-width: none; margin: 0; padding: 0; } main { border: 0; padding: 0; } h2 { break-after: avoid; } pre, table, .note { break-inside: avoid; } }
+</style>
+</head>
+<body><main>
+<p class="kicker">Escape room cooperativo · documentação da comunicação</p>
+<h1>Fluxo de transmissão entre os Arduinos</h1>
+<p>Os dois nós enviam o estado dos desafios ao gateway por rádio. O gateway repassa as atualizações ao backend pela USB. O backend atualiza a interface do jogo.</p>
+<pre class="diagram" aria-label="Topologia da rede">Nó 1: botões ─────────┐
+                     ├── Rádio RF24 ── Gateway ── USB ── Backend ── Frontend
+Nó 2: potenciômetro ──┘</pre>
+<p><strong>Identificações:</strong> gateway = 0; botões = 1; potenciômetro = 2. O mesmo sketch é utilizado nas três placas, com <code>NODE_ID</code> diferente. Todas usam o canal 76, mas recebem em endereços próprios: <code>ESC00</code>, <code>ESC01</code> e <code>ESC02</code>.</p>
+
+<h2>1. A troca normal: RTS → CTS → DATA → ACK</h2>
+<p>O nó inicia a comunicação quando existe uma mudança no desafio ou quando precisa enviar uma atualização periódica de presença.</p>
+<pre class="diagram" aria-label="Sequência normal de transmissão">NÓ                                            GATEWAY
+ │                                               │
+ ├── RTS: quero enviar a mensagem nº 7 ──────────►│
+ │◄─ CTS: pode enviar a mensagem nº 7 ────────────┤
+ ├── DATA: estado do desafio, mensagem nº 7 ──────►│
+ │                                      Confere a mensagem
+ │                                      Publica EVENT na USB
+ │◄─ ACK: mensagem nº 7 recebida ─────────────────┤
+ │                                               │
+ Descarta o pacote pendente                       │
+ A próxima atualização recebe outro número        │</pre>
+<table>
+<thead><tr><th>Etapa</th><th>Quem envia</th><th>Significado</th></tr></thead>
+<tbody>
+<tr><td><strong>RTS</strong> — Request To Send</td><td>Nó → gateway</td><td>Solicita autorização para transmitir uma atualização.</td></tr>
+<tr><td><strong>CTS</strong> — Clear To Send</td><td>Gateway → nó</td><td>Autoriza o envio do DATA correspondente.</td></tr>
+<tr><td><strong>DATA</strong></td><td>Nó → gateway</td><td>Entrega o estado que deve ser aplicado.</td></tr>
+<tr><td><strong>ACK</strong> — Acknowledgment</td><td>Gateway → nó</td><td>Confirma o DATA, permitindo encerrar a tentativa.</td></tr>
+</tbody></table>
+<p>No código, o RTS já contém o valor da atualização. Mesmo assim, o gateway aguarda o DATA correspondente antes de aplicar o estado. <strong>ACK confirma o recebimento pelo gateway; não confirma que o navegador já atualizou a tela.</strong></p>
+
+<h2>2. Por que a mensagem tem um número?</h2>
+<p>O número permite relacionar o pedido, a resposta e os possíveis reenvios da mesma atualização. Ele não é a cor pressionada nem a rodada do jogo.</p>
+<pre class="diagram" aria-label="Reenvio após perda de ACK">NÓ                                            GATEWAY
+ ├── RTS nº 7 ───────────────────────────────────►│
+ │◄─ CTS nº 7 ────────────────────────────────────┤
+ ├── DATA nº 7 ──────────────────────────────────►│ Aplica uma vez
+ │                  X  ACK nº 7 perdido ◄─────────┤
+ │                                               │
+ Espera até o timeout                            │
+ ├── RTS nº 7 novamente ─────────────────────────►│
+ │◄─ CTS nº 7 ────────────────────────────────────┤
+ ├── DATA nº 7 novamente ────────────────────────►│ Reconhece a repetição
+ │                                               │ Não aplica novamente
+ │◄─ ACK nº 7 ────────────────────────────────────┤
+ Confirma a entrega                              │
+ Próxima mensagem nova: nº 8                      │</pre>
+<p class="note"><strong>Mensagem nova: número novo. Reenvio: mesmo número.</strong><br>O gateway compara também a origem e o valor. O nó confere origem, destino, tipo, número, valor e partida da resposta. Assim, um ACK antigo não confirma outra mensagem.</p>
+<p>O número ocupa um byte: depois de 255, volta a 0. O gateway guarda a última mensagem aceita de cada nó, dentro da partida; não mantém um histórico ilimitado.</p>
+
+<h2>3. O conteúdo de cada pacote</h2>
+<table><thead><tr><th>Bytes</th><th>Campo</th><th>Uso</th></tr></thead><tbody>
+<tr><td>0</td><td>Destino</td><td>Quem deve receber.</td></tr>
+<tr><td>1</td><td>Origem</td><td>Quem enviou.</td></tr>
+<tr><td>2</td><td>Controle</td><td>RTS, CTS, DATA, ACK, CONFIG ou ARM.</td></tr>
+<tr><td>3</td><td>Número</td><td>Identifica a mensagem e permanece igual no reenvio.</td></tr>
+<tr><td>4–7</td><td>Valor</td><td>Resumo do desafio ou parâmetros de configuração.</td></tr>
+<tr><td>8–11</td><td>Partida</td><td>Identifica a partida à qual a atualização pertence.</td></tr>
+</tbody></table>
+<p>O pacote tem <strong>12 bytes</strong>. O valor dos botões reúne progresso, rodadas, última cor e erros. O do cofre reúne posição, etapas e erros. Esses campos são compactados em um número de 32 bits.</p>
+
+<h2>4. O que acontece quando há perda ou interferência?</h2>
+<ol>
+<li>O nó espera até <strong>1 segundo</strong> por CTS ou ACK. O gateway espera até <strong>150 ms</strong> pelo DATA.</li>
+<li>Se a resposta não chegar, o nó reinicia a troca desde o RTS com a mesma mensagem.</li>
+<li>Entre tentativas do mesmo lote, espera um tempo aleatório de <strong>50 a 200 ms</strong>, reduzindo colisões repetidas entre os dois nós.</li>
+<li>Cada lote tem até <strong>três tentativas</strong>. Se todas falharem, o pacote fica pendente e o nó tenta novamente após um segundo.</li>
+<li>Um DATA repetido recebe outro ACK, mas não gera uma segunda aplicação do mesmo estado.</li>
+</ol>
+<p>O <strong>CRC16</strong> do rádio rejeita quadros corrompidos. ACK e retransmissões automáticos da biblioteca estão desligados: a confirmação e as tentativas são implementadas pelo sketch.</p>
+<p>Se o RTS do outro nó chegar enquanto o gateway aguarda DATA, o gateway guarda o pedido para atendimento posterior. RTS/CTS não reserva fisicamente o canal; interferência persistente ou mau contato ainda podem impedir a comunicação.</p>
+
+<h2>5. Como a partida é sincronizada</h2>
+<p><strong>CONFIG:</strong> o backend envia <code>START id dificuldade semente</code> ao gateway. Quando um nó pede configuração ou informa outra partida, recebe CONFIG no lugar do CTS. O nó atualiza seus parâmetros, cancela a mensagem antiga e prepara uma nova atualização. STOP usa uma nova identificação com dificuldade zero.</p>
+<p><strong>ARM:</strong> após mostrar as piscadas, o frontend solicita a liberação dos botões. O backend envia <code>ARM id rodada erros</code> ao gateway. No próximo RTS compatível do nó 1, o gateway responde ARM no lugar do CTS. O nó valida partida, rodada e erros antes de aceitar entradas. A rodada começa em zero no protocolo.</p>
+<p>CONFIG e ARM são respostas especiais: interrompem a troca normal e fazem o nó publicar o novo estado. Não são ACKs do DATA anterior.</p>
+
+<h2>6. Onde isso aparece no código</h2>
+<table><thead><tr><th>Função</th><th>Responsabilidade</th></tr></thead><tbody>
+<tr><td><code>atualizaEntradas()</code></td><td>Lê botões/potenciômetro e atualiza o desafio local.</td></tr>
+<tr><td><code>enviaAtualizacao()</code></td><td>Cria um pacote quando o estado muda ou para sinalizar presença aproximadamente a cada segundo.</td></tr>
+<tr><td><code>envia()</code></td><td>Executa RTS → CTS → DATA → ACK e as tentativas do lote.</td></tr>
+<tr><td><code>transmite()</code></td><td>Alterna o rádio para transmissão, envia e volta a escutar.</td></tr>
+<tr><td><code>esperaResposta()</code></td><td>Espera uma resposta correspondente ou trata CONFIG/ARM.</td></tr>
+<tr><td><code>recebe()</code></td><td>Atende o pedido no gateway, verifica duplicatas e confirma o DATA.</td></tr>
+<tr><td><code>aplicaDados()</code></td><td>Publica a linha EVENT, lida pelo backend através da USB.</td></tr>
+</tbody></table>
+<p>Durante as esperas do protocolo, o nó continua lendo as entradas. Existe apenas um pacote pendente por nó: ele transmite estados acumulados do desafio, sem manter uma fila individual de todos os cliques.</p>
+<footer>Base: firmware/CommunicationTest/CommunicationTest.ino e Protocol.h · Documento explicativo do protocolo implementado · Pode ser impresso ou salvo em PDF pelo navegador.</footer>
+</main></body>
+</html>

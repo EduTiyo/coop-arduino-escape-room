@@ -253,3 +253,13 @@ backend novo com firmware antigo dos botoes/gateway. O boot novo informa
 O frontend usa HTML/CSS/JavaScript locais. Lentes, bomba e cofre foram desenhados
 com CSS/SVG, sem imagens externas. Sons sao opcionais e ativados pelo clique em
 Iniciar missao. Existe alerta visual mesmo sem suporte de audio.
+
+### Acesso pela rede local
+
+O servidor escuta em `0.0.0.0:3000` por padrao. No computador com o gateway,
+continue usando **http://127.0.0.1:3000**. Em outro dispositivo conectado a mesma
+rede, abra `http://<IP-local-do-computador>:3000`. A USB permanece conectada ao
+computador que executa o backend; o outro dispositivo acessa apenas a interface.
+
+Reinicie o servidor depois de atualizar. Para restringir novamente ao computador,
+use `HOST=127.0.0.1 npm start`. A porta pode ser alterada com `PORT=3001 npm start`.

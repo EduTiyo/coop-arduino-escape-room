@@ -14,7 +14,7 @@ npm run simulate
 ```
 
 Abra **http://127.0.0.1:3000**. Aguarde os dois nos virtuais ficarem online,
-escolha dificuldade e tempo e clique em **Iniciar partida**. Use os botoes e o
+escolha dificuldade e tempo no menu e clique em **Iniciar missao**. Use os botoes e o
 slider em **Bancada virtual**. A simulacao nao mede alcance nem interferencia RF.
 
 ## Executar com os Arduinos
@@ -33,8 +33,9 @@ slider em **Bancada virtual**. A simulacao nao mede alcance nem interferencia RF
 As portas podem mudar; confirme em Ferramentas > Porta. O sistema pode listar
 `/dev/tty.usbserial-140` como equivalente para a porta do gateway.
 
-3. **Regrave os tres**: o pacote atual tem **12 bytes** e nao e compativel com a
-   versao anterior de 8 ou 18 bytes.
+3. Se vier de versoes de 8 ou 18 bytes, regrave os tres: o pacote atual tem
+   **12 bytes**. Para a mudanca das cinco rodadas sobre rede separada ja instalada,
+   basta atualizar gateway 010 e botoes 013, conforme a secao da interface.
 4. Feche todos os Monitores Seriais. Mantenha os dois nos alimentados e conecte
    o gateway ao notebook.
 5. Execute:
@@ -46,7 +47,7 @@ npm start
 
 6. Abra **http://127.0.0.1:3000**, selecione a porta do **gateway 010**, clique em
    **Conectar** e aguarde gateway e os dois nos online. Depois escolha a
-   dificuldade e o prazo e clique em **Iniciar partida**.
+   dificuldade e o prazo e clique em **Iniciar missao**.
 
 Para listar portas pelo terminal: `npm run ports`. Para selecionar por ambiente:
 
@@ -91,7 +92,14 @@ apropriada. A montagem existente usa shields com radios de antena integrada.
 Outro terminal de cada botao ao GND, com INPUT_PULLUP. Debounce de 30 ms e uma
 acao por pressionamento; solte antes de pressionar de novo. Uma cor errada zera
 a sequencia e soma erro. Varias bordas estabilizadas na mesma leitura contam
-como erro. DONE permanece ate a proxima configuracao de partida.
+como erro. O desafio tem **cinco rodadas**: a tela pisca uma sequencia e depois
+mostra **Sua vez**. Cada sequencia completa acende uma luz de progresso; a ordem
+nao fica escrita. Toda sequencia contem as cinco cores e pode repetir cores.
+Os comprimentos crescem uma entrada por rodada. Erro reinicia apenas a sequencia atual e preserva as rodadas concluidas.
+Cada cor correta acende uma bolinha verde de progresso na sequencia atual. DONE permanece ate a proxima partida.
+Os cliques tambem aparecem no monitor sem partida ativa: BUTTONS_WAIT_CONFIG
+indica falta de configuracao; BUTTONS_WAIT_START indica espera pelo inicio.
+Nesses estados a leitura fisica nao altera o progresso do jogo.
 
 ### No 2: potenciometro
 
@@ -104,19 +112,20 @@ a etapa zera o cofre; volte a 0..10 para recomecar. OPEN permanece ate nova part
 
 ## Partidas e dificuldade
 
-| Dificuldade | Cores | Alvos | Prazo padrao | Tolerancia | Permanencia |
+| Dificuldade | Entradas por rodada (5 rodadas) | Alvos | Prazo padrao | Tolerancia | Permanencia |
 | --- | --- | --- | --- | --- | --- |
-| Facil | 5 | 3 | 180 s | +/-5 | 500 ms |
-| Medio | 8 | 5 | 120 s | +/-3 | 400 ms |
-| Dificil | 12 | 7 | 90 s | +/-2 | 300 ms |
+| Facil | 5 a 9 | 3 | 300 s | +/-5 | 500 ms |
+| Medio | 8 a 12 | 5 | 240 s | +/-3 | 400 ms |
+| Dificil | 12 a 16 | 7 | 180 s | +/-2 | 300 ms |
 
 O prazo pode ser ajustado entre 5 e 1800 segundos antes de iniciar. A semente
 varia a combinacao por partida. Firmware e backend usam as mesmas regras.
 
 - **Iniciar** cria ID novo, limpa progresso e envia configuracao aos nos.
 - O tempo corre desde o clique, inclusive durante a sincronizacao.
-- **Reiniciar** interrompe a partida, cria outro ID e coloca ambos em espera;
-  clique em Iniciar para jogar novamente. Nao e preciso apertar RESET.
+- **Voltar ao menu** (ou **Preparar outra missao** no resultado) interrompe a
+  partida, cria outro ID e coloca ambos em espera; clique em Iniciar missao
+  para jogar novamente. Nao e preciso apertar RESET.
 - Cada no envia heartbeat aproximadamente a cada segundo, mesmo parado. A tela
   considera offline apos 10 segundos sem estado recebido.
 - Desconexoes nao pausam o timer. Ao retornar, a configuracao vigente e
@@ -132,13 +141,21 @@ varia a combinacao por partida. Firmware e backend usam as mesmas regras.
 Continuam as funcoes `envia()`, `recebe()` e `enviaAck()`, com arrays e espera
 sequencial. Fluxo normal: **RTS -> CTS -> DATA -> ACK**. Timeout de 1 segundo,
 tres tentativas, espera aleatoria de 50..200 ms; se falhar, repetir apos 1 segundo.
+No gateway, a espera por DATA e limitada a 150 ms. Um RTS do outro jogador e
+guardado para atendimento seguinte, em vez de ser descartado durante essa espera.
 Entradas continuam sendo lidas durante as esperas. CRC16 ligado, auto ACK desligado.
+Os radios usam o mesmo canal, com enderecos de recepcao separados: ESC00 para
+gateway, ESC01 para botoes e ESC02 para cofre. `transmite()` seleciona o endereco
+do destino antes de escrever. Isso impede que trafego entre gateway e cofre
+ocupe o FIFO RX de tres quadros do no dos botoes.
+**A mudanca de enderecos exige regravar os tres Nanos**, mesmo mantendo 12 bytes.
+O boot atualizado mostra `READY: rede=separada ...`.
 
 | Bytes | Conteudo |
 | --- | --- |
 | 0 | Destino |
 | 1 | Origem |
-| 2 | DATA=0, ACK=1, RTS=2, CTS=3, CONFIG=4 |
+| 2 | DATA=0, ACK=1, RTS=2, CTS=3, CONFIG=4, ARM=5 |
 | 3 | ID da transacao, 0..255 |
 | 4..7 | Valor do jogo ou configuracao, uint32 |
 | 8..11 | ID da partida, uint32 |
@@ -163,6 +180,7 @@ Comandos seriais, sempre terminados por newline:
 ```text
 START 100 1 1234
 STOP 101
+ARM 100 0 0
 DROP CTS
 DROP DATA
 DROP ACK
@@ -175,13 +193,16 @@ DROP ACK e DROP DATA, mas agora tambem precisam de newline no Monitor Serial.
 
 A linha `EVENT node=1 game=100 value=...` e consumida pelo backend. Os numeros
 codificam o estado do desafio; a interface mostra progresso e erros legiveis.
-Snapshot dos botoes: tag bit 30, ultima cor 0..2, progresso 8..11, DONE 12,
-erros 16..23, tamanho 24..27. Cofre: tag bit 31, posicao 0..6, progresso 8..10,
+Snapshot dos botoes: tag bits 29 e 30, ultima cor 0..2, entrada atual 3..7,
+rodadas completas 8..10, DONE 12, aguardando apresentacao 13, erros 16..23,
+tamanho 24..28. Cofre: tag bit 31, posicao 0..6, progresso 8..10,
 estado 11..12, erros 16..23 e ultimo erro 24..25.
 
 ## Diagnostico e verificacao
 
-O painel mostra quadros recebidos/enviados, pedidos repetidos, duplicatas,
+O painel recebe atualizacoes agrupadas a cada 250 ms. Envio temporariamente
+cheio aguarda o escoamento, sem derrubar a conexao da pagina. O painel mostra
+quadros recebidos/enviados, pedidos repetidos, duplicatas,
 timeouts observados no gateway, descartes e tempo de RTS ate envio de ACK.
 **Exportar evidencias** salva um JSON local com estado, contadores e as ultimas
 200 linhas. Os contadores acumulam desde o inicio do servidor, entre partidas.
@@ -205,3 +226,30 @@ Os testes nao gravam placas.
 
 Roteiro completo: [docs/TESTING.md](docs/TESTING.md).
 Plano e commits: [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md).
+
+## Interface de jogo e apresentacao das sequencias
+
+A tela inicial contem dificuldade, prazo, som e conexao. A partida ocupa a tela
+com cinco lentes de sinalizacao industriais a esquerda, dispositivo com timer
+no centro e cofre com mostrador giratorio a direita. O preto tem lente escura
+e halo branco. Gateway, botoes e cofre possuem indicadores de conexao separados.
+A central tecnica permanece recolhida por padrao.
+
+As luzes piscam somente durante a apresentacao; as luzes de progresso ja
+conquistadas continuam acesas e recebem um pulso mais forte quando sua cor e
+exibida. Ao terminar cada apresentacao, o navegador solicita ARM para a partida,
+rodada e contador de erros atuais. O gateway entrega ARM ao no 1 no proximo RTS.
+A tela mostra Sua vez somente depois de o no confirmar que liberou as entradas.
+Cliques antes disso nao contam nem geram erro. Um token de rodada antiga nao
+libera uma rodada nova. Queda de conexao cancela a apresentacao local.
+
+Para usar esta versao: **regravar gateway 010 (NODE_ID 0) e botoes 013
+(NODE_ID 1)** e reiniciar o backend. O no do cofre 031 mantem o protocolo atual
+e nao precisa ser regravado para a mudanca das rodadas. O pacote continua com
+12 bytes, mas o snapshot dos botoes e o controle ARM mudaram. Nao misture o
+backend novo com firmware antigo dos botoes/gateway. O boot novo informa
+`botoes=5rodadas`. Depois recarregue a pagina.
+
+O frontend usa HTML/CSS/JavaScript locais. Lentes, bomba e cofre foram desenhados
+com CSS/SVG, sem imagens externas. Sons sao opcionais e ativados pelo clique em
+Iniciar missao. Existe alerta visual mesmo sem suporte de audio.

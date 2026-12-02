@@ -19,13 +19,26 @@ export function persistentIds(directory = resolve(root, 'data')) {
     return counter;
   };
 }
-export function createApp({ simulated = false, nextId = persistentIds(), transport = simulated ? new SimulatedGateway() : new SerialGateway() } = {}) {
-  const game = new Game(nextId), streams = new Set(), logs = [], diagnostics = new Diagnostics();
+export function createApp({ simulated = false, nextId = persistentIds(simulated ? resolve(root, 'data/simulation') : resolve(root, 'data')), transport = simulated ? new SimulatedGateway() : new SerialGateway() } = {}) {
+  const game = new Game(nextId), streams = new Map(), logs = [], diagnostics = new Diagnostics();
   let lastError = null;
   function state() { return { ...game.view(), simulated, connection: { connected: transport.connected, path: transport.path, error: lastError }, metrics: diagnostics.view(), logs }; }
+  function send(stream, data) {
+    if (stream.destroyed || stream.writableEnded) { streams.delete(stream); return; }
+    const client = streams.get(stream);
+    if (!client) return;
+    if (client.blocked) { client.latest = data; return; }
+    // write(false) pede para esperar drain; nao significa que o cliente caiu.
+    client.blocked = !stream.write(data);
+    if (client.blocked) stream.once('drain', () => {
+      client.blocked = false;
+      const latest = client.latest; client.latest = null;
+      if (latest) send(stream, latest);
+    });
+  }
   function broadcast() {
     const data = `data: ${JSON.stringify(state())}\n\n`;
-    for (const stream of streams) if (!stream.write(data)) { stream.end(); streams.delete(stream); }
+    for (const stream of streams.keys()) send(stream, data);
   }
   function line(text) {
     diagnostics.observe(text);
@@ -33,7 +46,7 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
     const event = /^EVENT node=([12]) game=(\d+) value=(\d+)$/.exec(text);
     if (event) game.receive(Number(event[1]), Number(event[2]), Number(event[3]));
     if (/^SERIAL ERROR/.test(text)) lastError = text.slice(13);
-    broadcast();
+    // O tick de 250 ms agrupa uma rajada USB em uma unica atualizacao de tela.
   }
   transport.on('line', line);
   transport.on('connection', connected => {
@@ -59,7 +72,10 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
       if (req.method === 'GET' && url.pathname === '/api/ports') return json(res, 200, simulated ? [] : await listPorts());
       if (req.method === 'GET' && url.pathname === '/api/events') {
         res.writeHead(200, { 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-cache', Connection: 'keep-alive' });
-        streams.add(res); res.write(`data: ${JSON.stringify(state())}\n\n`); req.on('close', () => streams.delete(res)); return;
+        streams.set(res, { blocked: false, latest: null });
+        res.on('error', () => streams.delete(res));
+        send(res, `data: ${JSON.stringify(state())}\n\n`);
+        req.on('close', () => streams.delete(res)); return;
       }
       if (req.method === 'POST') {
         const input = await body(req);
@@ -72,6 +88,8 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
           if (!transport.connected || !game.online(1) || !game.online(2)) throw new Error('Aguarde gateway e os dois nos ficarem online.');
           const command = game.start(Number(input.difficulty), input.seconds === undefined ? undefined : Number(input.seconds));
           transport.write(command);
+        } else if (url.pathname === '/api/buttons/ready') {
+          transport.write(game.buttonReady(Number(input.gameId), Number(input.round), Number(input.errors)));
         } else if (url.pathname === '/api/reset') {
           if (!transport.connected) throw new Error('Conecte o gateway antes de reiniciar.');
           transport.write(game.reset());
@@ -84,7 +102,7 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
         broadcast(); return json(res, 200, state());
       }
       if (req.method !== 'GET') return json(res, 405, { error: 'Metodo nao permitido.' });
-      const files = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css' };
+      const files = { '/': 'index.html', '/app.js': 'app.js', '/style.css': 'style.css', '/sequence-player.js': 'sequence-player.js' };
       const name = files[url.pathname];
       if (!name || !existsSync(resolve(root, 'web', name))) return json(res, 404, { error: 'Arquivo nao encontrado.' });
       const mime = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
@@ -93,7 +111,7 @@ export function createApp({ simulated = false, nextId = persistentIds(), transpo
     } catch (error) { if (!res.headersSent) json(res, 400, { error: error.message }); else res.end(); }
   });
   function close() {
-    clearInterval(tick); transport.close(); for (const stream of streams) stream.end(); streams.clear();
+    clearInterval(tick); transport.close(); for (const stream of streams.keys()) stream.end(); streams.clear();
   }
   server.on('close', close);
   return { server, game, transport, state, close };

@@ -19,8 +19,8 @@ test('API simulada: sincronizar, vencer, reiniciar e rejeitar entrada invalida',
   const base = `http://127.0.0.1:${app.server.address().port}`;
   const page = await fetch(base + '/');
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /Protocolo de Fuga/);
-  for (const asset of ['/app.js', '/style.css']) assert.equal((await fetch(base + asset)).status, 200);
+  assert.match(await page.text(), /Preparar missão/);
+  for (const asset of ['/app.js', '/style.css', '/sequence-player.js']) assert.equal((await fetch(base + asset)).status, 200);
   const get = async () => (await fetch(base + '/api/state')).json();
   const post = async (path, input = {}) => {
     const response = await fetch(base + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) });
@@ -40,7 +40,24 @@ test('API simulada: sincronizar, vencer, reiniciar e rejeitar entrada invalida',
   let state = await get();
   const oldId = state.id;
   await post('/api/fault', { type: 'ACK' });
-  for (const color of state.config.buttons) await post('/api/sim/button', { color });
+  assert.equal((await post('/api/buttons/ready', { gameId: oldId - 1, round: 0, errors: 0 })).code, 400);
+  await post('/api/sim/button', { color: state.config.buttons[0] });
+  assert.equal((await get()).nodes[1].progress, 0); // nao aceita antes das piscadas
+  async function playRound(round, errors) {
+    assert.equal((await post('/api/buttons/ready', { gameId: oldId, round, errors })).code, 200);
+    await waitFor(async () => (await get()).nodes[1].inputEnabled);
+    for (const color of state.config.buttonSequences[round]) await post('/api/sim/button', { color });
+    await waitFor(async () => (await get()).nodes[1].rounds === round + 1);
+  }
+  await playRound(0, 0); await playRound(1, 0);
+  await post('/api/buttons/ready', { gameId: oldId, round: 2, errors: 0 });
+  await waitFor(async () => (await get()).nodes[1].inputEnabled);
+  await post('/api/sim/button', { color: state.config.buttonSequences[2][0] % 5 + 1 });
+  await waitFor(async () => (await get()).nodes[1].errors === 1);
+  const failed = (await get()).nodes[1];
+  assert.equal(failed.rounds, 2); assert.equal(failed.waiting, true);
+  assert.equal((await post('/api/buttons/ready', { gameId: oldId, round: 2, errors: 0 })).code, 400);
+  for (let round = 2; round < 5; round++) await playRound(round, 1);
   await post('/api/sim/position', { position: 0 });
   await delay(650);
   for (const target of state.config.targets) { await post('/api/sim/position', { position: target }); await delay(650); }

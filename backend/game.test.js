@@ -7,7 +7,7 @@ function fixture() {
   let id = 0, now = 1000;
   return { game: new Game(() => ++id, () => now), advance: ms => { now += ms; } };
 }
-function doneButtons(config) { return buttonValue({ progress: config.buttonCount, color: 5, errors: 0 }, config.buttonCount); }
+function doneButtons(config) { return buttonValue({ progress: 0, rounds: 5, color: 5, errors: 0, input: false }, config.buttonCount); }
 function doneSafe(config) { return safeValue({ progress: config.safeCount, status: 2, position: config.targets.at(-1), errors: 0, lastError: 0 }); }
 
 test('vitoria exige os dois desafios da mesma partida', () => {
@@ -67,12 +67,29 @@ test('regras deterministicas mantem faixas e dificuldades', () => {
     assert.deepEqual(config, rules(difficulty, 1234));
     assert.equal(config.buttons.length, config.buttonCount);
     assert.ok(config.buttons.every(color => color >= 1 && color <= 5));
+    assert.equal(config.buttonSequences.length, 5);
+    config.buttonSequences.forEach((sequence, round) => {
+      assert.equal(sequence.length, config.buttonCount + round);
+      assert.equal(new Set(sequence).size, 5);
+    });
     assert.ok(config.targets.every((target, i) => i % 2 ? target >= 15 && target <= 30 : target >= 70 && target <= 85));
   }
 });
 
 test('fixture compartilhada com C++ mantem a mesma sequencia no frontend e Nano', () => {
   const config = rules(1, 1234);
-  assert.deepEqual(config.buttons, [3, 5, 4, 2, 3]);
+  assert.deepEqual(config.buttonSequences, [[1,5,2,4,3], [2,1,4,5,3,5], [1,4,5,2,3,1,5], [2,3,4,5,1,4,1,2], [3,2,1,5,4,5,1,4,5]]);
   assert.deepEqual(config.targets, [71, 29, 85]);
+});
+
+test('ARM e liberado apenas para a apresentacao atual e antes do prazo', () => {
+  const { game, advance } = fixture(); game.start(1, 30, 1234);
+  game.receive(1, game.id, buttonValue({ progress: 0, rounds: 0, color: 0, errors: 0, input: false }, 5));
+  assert.equal(game.buttonReady(game.id, 0, 0), `ARM ${game.id} 0 0`);
+  assert.throws(() => game.buttonReady(game.id - 1, 0, 0));
+  assert.throws(() => game.buttonReady(game.id, 1, 0));
+  assert.throws(() => game.buttonReady(game.id, 0, 1));
+  game.receive(1, game.id, buttonValue({ progress: 1, rounds: 0, color: 1, errors: 0, input: true }, 5));
+  assert.throws(() => game.buttonReady(game.id, 0, 0));
+  advance(30000); assert.throws(() => game.buttonReady(game.id, 0, 0));
 });

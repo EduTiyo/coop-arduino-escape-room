@@ -51,6 +51,13 @@ export class Game {
     }
     return true;
   }
+  buttonReady(id, round, errors) {
+    this.tick();
+    const node = this.nodes[1];
+    if (id !== this.id || !['preparing', 'playing'].includes(this.phase) || !node?.waiting ||
+        node.rounds !== round || node.errors !== errors) throw new Error('Esta apresentacao nao pertence a rodada atual.');
+    return `ARM ${this.id} ${round} ${errors}`;
+  }
   tick() {
     if (['preparing', 'playing'].includes(this.phase) && this.clock() >= this.deadline) {
       this.phase = 'lost';

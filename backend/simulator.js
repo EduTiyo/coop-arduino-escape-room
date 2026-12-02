@@ -11,11 +11,19 @@ export class SimulatedGateway extends EventEmitter {
     this.lastHeartbeat = 0;
   }
   resetInputs() {
-    this.buttons = { progress: 0, color: 0, errors: 0 };
+    this.buttons = { progress: 0, color: 0, errors: 0, rounds: 0, input: false };
     this.safe = { progress: 0, position: 0, status: 0, errors: 0, lastError: 0 };
-    this.holdSince = null; this.extreme = 0; this.anchor = 0;
+    this.holdSince = null; this.extreme = 0; this.anchor = 0; this.leftStart = false;
   }
   write(command) {
+    if (command.startsWith('ARM ')) {
+      const [, id, round, errors] = command.split(' ').map(Number);
+      if (id === this.id && this.active && this.buttons.rounds === round && this.buttons.errors === errors && round < 5) {
+        this.buttons.input = true;
+        this.publish(1, buttonValue(this.buttons, this.config.buttonCount));
+      }
+      return;
+    }
     if (command.startsWith('DROP ')) { this.fault = command.slice(5); this.emit('line', `FAULT armed=${this.fault}`); return; }
     const [type, id, difficulty, seed] = command.split(' ');
     for (const task of this.tasks) clearTimeout(task);
@@ -56,12 +64,19 @@ export class SimulatedGateway extends EventEmitter {
     if (latest !== undefined && latest !== value) this.publish(node, latest);
   }
   press(color) {
-    if (!this.active || this.buttons.progress === this.config.buttonCount) return;
+    const buttons = this.buttons;
+    if (!this.active || !buttons.input || buttons.rounds === 5) return;
     if (!Number.isInteger(color) || color < 1 || color > 5) throw new Error('Cor invalida.');
-    this.buttons.color = color;
-    if (color === this.config.buttons[this.buttons.progress]) this.buttons.progress++;
-    else { this.buttons.progress = 0; this.buttons.errors = Math.min(255, this.buttons.errors + 1); }
-    this.publish(1, buttonValue(this.buttons, this.config.buttonCount));
+    buttons.color = color;
+    const sequence = this.config.buttonSequences[buttons.rounds];
+    if (color === sequence[buttons.progress]) {
+      buttons.progress++;
+      if (buttons.progress === sequence.length) { buttons.progress = 0; buttons.rounds++; buttons.input = false; }
+    } else {
+      buttons.progress = 0; buttons.input = false;
+      buttons.errors = Math.min(255, buttons.errors + 1);
+    }
+    this.publish(1, buttonValue(buttons, this.config.buttonCount));
   }
   position(position) {
     if (!Number.isInteger(position) || position < 0 || position > 100) throw new Error('Posicao deve ser 0 a 100.');
@@ -74,8 +89,12 @@ export class SimulatedGateway extends EventEmitter {
     const hold = () => { if (this.holdSince === null) this.holdSince = now; return now - this.holdSince >= config.holdMs; };
     if (s.status === 0) {
       if (s.position > 10) { this.holdSince = null; return; }
-      if (hold()) { s.status = 1; this.anchor = this.extreme = s.position; this.holdSince = null; }
+      if (hold()) { s.status = 1; this.anchor = this.extreme = s.position; this.holdSince = null; this.leftStart = false; }
       return;
+    }
+    if (s.progress === 0 && !this.leftStart) {
+      if (s.position <= 10) { this.anchor = this.extreme = s.position; this.holdSince = null; return; }
+      this.leftStart = true;
     }
     const up = s.progress % 2 === 0, target = config.targets[s.progress];
     this.extreme = up ? Math.max(this.extreme, s.position) : Math.min(this.extreme, s.position);
